@@ -75,6 +75,20 @@ export async function validateVideo(videoPath) {
   ]);
 }
 
+export async function validateImage(imagePath) {
+  await run(ffprobePath, [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=codec_name,width,height",
+    "-of",
+    "json",
+    imagePath
+  ]);
+}
+
 export async function findImages(folder) {
   const entries = await fs.readdir(folder, { withFileTypes: true });
   const files = [];
@@ -128,7 +142,10 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
   }
 
   const selectedImages = sample(images, options.count, options.seed);
-  const targetDuration = audioPath ? await ffprobeDuration(audioPath) : selectedImages.length * options.imageDuration;
+  const audioDelay = audioPath ? options.audioDelay : 0;
+  const targetDuration = audioPath
+    ? (await ffprobeDuration(audioPath)) + audioDelay
+    : selectedImages.length * options.imageDuration;
   const concatPath = path.join(workDir, "bilder.txt");
 
   await writeConcatFile({
@@ -163,7 +180,21 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
     "-r",
     "30"
   );
-  if (audioPath) args.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
+  if (audioPath) {
+    const delayMs = Math.round(audioDelay * 1000);
+    args.push(
+      "-filter_complex",
+      `[1:a]adelay=${delayMs}:all=1[aud]`,
+      "-map",
+      "0:v:0",
+      "-map",
+      "[aud]",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "160k"
+    );
+  }
   args.push(outputPath);
 
   await run(ffmpegPath, args);
@@ -179,6 +210,7 @@ export function normalizeOptions(body) {
     count: Math.max(1, Number(body.count || 10)),
     imageDuration: Math.max(0.05, Number(body.imageDuration || 0.18)),
     length: Math.max(1, Number(body.length || 12)),
+    audioDelay: Math.max(0, Number(body.audioDelay ?? 1)),
     preset: filterPresets[body.preset] ? body.preset : "nostalgie",
     seed: body.seed || ""
   };

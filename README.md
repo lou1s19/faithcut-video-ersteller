@@ -6,7 +6,7 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern und optionaler A
 
 - Viele Bilder im Browser hochladen oder einen lokalen Server-Ordner angeben
 - Einen oeffentlichen Google-Drive-Ordner als Bildquelle nutzen
-- Optional Audio hochladen
+- Optional Audio hochladen. Der Ton startet nach 1 Sekunde.
 - Zufaellig z.B. 10 Bilder auswaehlen
 - Die zufaellig ausgewaehlte Reihenfolge fixieren und bis zur Audio-Laenge wiederholen
 - Schnelle Bildwechsel einstellen
@@ -36,7 +36,7 @@ Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Ser
 4. Klicke in der App auf `Drive-Bilder laden`.
 5. Exportiere erst, wenn die App anzeigt, wie viele Bilder gefunden wurden.
 
-Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder.
+Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder, aber du kannst eine lokale Audio-Datei in der App hochladen.
 
 Ohne Audio wird jedes ausgewaehlte Bild genau einmal verwendet. Es gibt also keine Wiederholung der Bildfolge. Die Videolaenge ergibt sich aus:
 
@@ -45,6 +45,10 @@ Zufaellige Bilder x Sekunden pro Bild
 ```
 
 Beispiel: `10` Bilder x `0.18`s = `1.8`s Video.
+
+Mit Audio wird die zufaellige Bildfolge wiederholt, bis die Audio-Laenge plus 1 Sekunde Intro-Stille erreicht ist.
+
+Hinweis fuer Vercel: Lange Videos koennen wegen Serverless-Response-Limits zu gross werden. In dem Fall zeigt die App einen Fehler an. Fuer lange 1-2-Minuten-Videos ist spaeter ein Storage-Export wie Vercel Blob oder Cloudflare R2 besser.
 
 Die App nutzt die Google Drive API. Dafuer brauchst du einen API-Key:
 

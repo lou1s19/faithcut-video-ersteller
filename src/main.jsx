@@ -66,10 +66,17 @@ function App() {
     try {
       let response;
       if (driveFolderUrl.trim()) {
+        const formData = new FormData();
+        formData.append("driveFolderUrl", driveFolderUrl);
+        formData.append("count", count);
+        formData.append("imageDuration", imageDuration);
+        formData.append("audioDelay", "1");
+        formData.append("preset", preset);
+        formData.append("seed", seed);
+        if (audio) formData.append("audio", audio);
         response = await fetch("/api/render-drive", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ driveFolderUrl, count, imageDuration, preset, seed })
+          body: formData
         });
       } else {
         const formData = new FormData();
@@ -78,6 +85,7 @@ function App() {
         formData.append("folderPath", folderPath);
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
+        formData.append("audioDelay", "1");
         formData.append("preset", preset);
         formData.append("seed", seed);
         response = await fetch("/api/render", { method: "POST", body: formData });
@@ -231,8 +239,8 @@ function App() {
         <aside className="panel render-panel">
           <h2>Export</h2>
           <p>
-            Ohne Audio laeuft jedes ausgewaehlte Bild genau einmal. Wiederholt wird nur im lokalen Audio-Modus,
-            damit die Bildfolge zur Audio-Laenge passt.
+            Mit Audio startet der Ton nach 1 Sekunde und die Bildfolge wiederholt sich bis zur Audio-Laenge.
+            Ohne Audio laeuft jedes ausgewaehlte Bild genau einmal.
           </p>
           {needsDriveCheck && <p className="message warn">Pruefe zuerst mit `Drive-Bilder laden`, ob der Ordner gelesen werden kann.</p>}
           <button className="render-button" disabled={!canRender} type="submit">

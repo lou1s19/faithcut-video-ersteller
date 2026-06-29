@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import multer from "multer";
 import { downloadDriveFile, listDriveImages, serializeDriveImage } from "./drive.mjs";
-import { ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample } from "./render-core.mjs";
+import { ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample, validateImage } from "./render-core.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -69,7 +69,7 @@ app.post("/api/render", upload.fields([{ name: "images" }, { name: "audio", maxC
   }
 });
 
-app.post("/api/render-drive", async (req, res) => {
+app.post("/api/render-drive", upload.fields([{ name: "audio", maxCount: 1 }]), async (req, res) => {
   try {
     const apiKey = process.env.GOOGLE_DRIVE_API_KEY;
     const options = normalizeOptions(req.body);
@@ -82,15 +82,27 @@ app.post("/api/render-drive", async (req, res) => {
       throw new Error(`Nur ${driveImages.length} Drive-Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
     }
 
-    const sampled = sample(driveImages, options.count, options.seed);
+    const sampled = sample(driveImages, driveImages.length, options.seed);
     const images = [];
     for (const file of sampled) {
-      images.push(await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir }));
+      const imagePath = await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir });
+      try {
+        await validateImage(imagePath);
+        images.push(imagePath);
+        if (images.length === options.count) break;
+      } catch {
+        // Skip files that Drive reports as images but FFmpeg cannot decode.
+      }
+    }
+
+    if (images.length < options.count) {
+      throw new Error(`Nur ${images.length} gueltige Drive-Bilder konnten geladen werden. Entferne HEIC/Shortcuts/kaputte Dateien oder reduziere die Bilderanzahl.`);
     }
 
     const outputFile = `faithcut-${jobId}.mp4`;
     const outputPath = path.join(exportDir, outputFile);
-    const renderResult = await renderVideo({ images, audioPath: null, options, workDir, outputPath });
+    const audioPath = req.files?.audio?.[0]?.path || null;
+    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath });
     res.json({ url: `/exports/${outputFile}`, ...renderResult });
   } catch (error) {
     res.status(500).json({ error: error.message });
