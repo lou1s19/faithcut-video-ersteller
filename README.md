@@ -11,7 +11,7 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern und optionaler A
 - Die zufaellig ausgewaehlte Reihenfolge fixieren und bis zur Audio-Laenge wiederholen
 - Schnelle Bildwechsel einstellen
 - Filter anwenden: `nostalgie`, `lebendig`, `clean`
-- MP4 in 1920x1080 exportieren
+- MP4 in 1280x720 exportieren, damit Vercel-Downloads klein und stabil bleiben
 
 ## Lokal starten
 
@@ -37,6 +37,14 @@ Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Ser
 5. Exportiere erst, wenn die App anzeigt, wie viele Bilder gefunden wurden.
 
 Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder.
+
+Ohne Audio wird jedes ausgewaehlte Bild genau einmal verwendet. Es gibt also keine Wiederholung der Bildfolge. Die Videolaenge ergibt sich aus:
+
+```text
+Zufaellige Bilder x Sekunden pro Bild
+```
+
+Beispiel: `10` Bilder x `0.18`s = `1.8`s Video.
 
 Die App nutzt die Google Drive API. Dafuer brauchst du einen API-Key:
 

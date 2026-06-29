@@ -9,11 +9,11 @@ export const imageExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp"
 
 export const filterPresets = {
   nostalgie:
-    "fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=saturation=1.35:contrast=1.08:brightness=0.02,curves=vintage,vignette=PI/5",
+    "fps=30,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=saturation=1.35:contrast=1.08:brightness=0.02,curves=vintage,vignette=PI/5",
   lebendig:
-    "fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=saturation=1.55:contrast=1.12:brightness=0.015,vignette=PI/6",
+    "fps=30,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=saturation=1.55:contrast=1.12:brightness=0.015,vignette=PI/6",
   clean:
-    "fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=saturation=1.18:contrast=1.04"
+    "fps=30,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=saturation=1.18:contrast=1.04"
 };
 
 export const ffmpegPath = process.env.FFMPEG_PATH || ffmpegStatic || "ffmpeg";
@@ -61,6 +61,20 @@ export function ffprobeDuration(audioPath) {
   });
 }
 
+export async function validateVideo(videoPath) {
+  await run(ffprobePath, [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=codec_name,width,height",
+    "-of",
+    "json",
+    videoPath
+  ]);
+}
+
 export async function findImages(folder) {
   const entries = await fs.readdir(folder, { withFileTypes: true });
   const files = [];
@@ -95,9 +109,9 @@ function concatLine(filePath) {
   return `file '${path.resolve(filePath).replaceAll("'", "'\\''")}'`;
 }
 
-export async function writeConcatFile({ selectedImages, imageDuration, targetDuration, outputPath }) {
+export async function writeConcatFile({ selectedImages, imageDuration, targetDuration, outputPath, repeat }) {
   const sequenceDuration = selectedImages.length * imageDuration;
-  const loops = Math.max(1, Math.ceil(targetDuration / sequenceDuration));
+  const loops = repeat ? Math.max(1, Math.ceil(targetDuration / sequenceDuration)) : 1;
   const timeline = Array.from({ length: loops }, () => selectedImages).flat();
   const lines = [];
   for (const image of timeline) {
@@ -114,14 +128,15 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
   }
 
   const selectedImages = sample(images, options.count, options.seed);
-  const targetDuration = audioPath ? await ffprobeDuration(audioPath) : options.length;
+  const targetDuration = audioPath ? await ffprobeDuration(audioPath) : selectedImages.length * options.imageDuration;
   const concatPath = path.join(workDir, "bilder.txt");
 
   await writeConcatFile({
     selectedImages,
     imageDuration: options.imageDuration,
     targetDuration,
-    outputPath: concatPath
+    outputPath: concatPath,
+    repeat: Boolean(audioPath)
   });
 
   const args = ["-y", "-f", "concat", "-safe", "0", "-i", concatPath];
@@ -133,6 +148,14 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
     targetDuration.toFixed(3),
     "-c:v",
     "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "28",
+    "-profile:v",
+    "baseline",
+    "-level",
+    "3.1",
     "-pix_fmt",
     "yuv420p",
     "-movflags",
@@ -144,6 +167,7 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
   args.push(outputPath);
 
   await run(ffmpegPath, args);
+  await validateVideo(outputPath);
   return {
     duration: Number(targetDuration.toFixed(2)),
     selected: selectedImages.map((image) => path.basename(image))

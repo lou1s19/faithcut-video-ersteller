@@ -31,7 +31,7 @@ export async function listDriveImages({ folderUrl, apiKey, maxFiles = 200 }) {
     const url = new URL("https://www.googleapis.com/drive/v3/files");
     url.searchParams.set("key", apiKey);
     url.searchParams.set("pageSize", String(Math.min(100, maxFiles - files.length)));
-    url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size)");
+    url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size,md5Checksum)");
     url.searchParams.set("q", `'${folderId}' in parents and trashed=false and mimeType contains 'image/'`);
     if (pageToken) url.searchParams.set("pageToken", pageToken);
 
@@ -47,7 +47,13 @@ export async function listDriveImages({ folderUrl, apiKey, maxFiles = 200 }) {
     if (!pageToken) break;
   }
 
-  return files;
+  const seen = new Set();
+  return files.filter((file) => {
+    const key = file.md5Checksum || file.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function driveThumbnailUrl(fileId, size = 240) {
@@ -61,6 +67,7 @@ export function serializeDriveImage(file) {
     name: file.name,
     mimeType: file.mimeType,
     size: file.size ? Number(file.size) : null,
+    checksum: file.md5Checksum || null,
     thumbnailUrl: driveThumbnailUrl(file.id)
   };
 }

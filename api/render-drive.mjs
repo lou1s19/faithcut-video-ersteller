@@ -37,9 +37,14 @@ export default async function handler(req, res) {
     const outputPath = path.join(workDir, "faithcut.mp4");
     const renderResult = await renderVideo({ images, audioPath: null, options, workDir, outputPath });
     const buffer = await fs.readFile(outputPath);
+    if (buffer.length > 4_300_000) {
+      throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Bilderanzahl oder Sekunden pro Bild.");
+    }
 
     res.setHeader("Content-Type", "video/mp4");
+    res.setHeader("Content-Length", String(buffer.length));
     res.setHeader("Content-Disposition", `attachment; filename="faithcut-${jobId}.mp4"`);
+    res.setHeader("X-FaithCut-Duration", String(renderResult.duration));
     res.setHeader("X-FaithCut-Selected", encodeURIComponent(JSON.stringify(renderResult.selected)));
     res.status(200).send(buffer);
   } catch (error) {

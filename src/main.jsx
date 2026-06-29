@@ -15,7 +15,6 @@ function App() {
   const [driveError, setDriveError] = useState("");
   const [count, setCount] = useState(10);
   const [imageDuration, setImageDuration] = useState(0.18);
-  const [length, setLength] = useState(12);
   const [preset, setPreset] = useState("nostalgie");
   const [seed, setSeed] = useState("");
   const [status, setStatus] = useState("idle");
@@ -70,7 +69,7 @@ function App() {
         response = await fetch("/api/render-drive", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ driveFolderUrl, count, imageDuration, length, preset, seed })
+          body: JSON.stringify({ driveFolderUrl, count, imageDuration, preset, seed })
         });
       } else {
         const formData = new FormData();
@@ -79,7 +78,6 @@ function App() {
         formData.append("folderPath", folderPath);
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
-        formData.append("length", length);
         formData.append("preset", preset);
         formData.append("seed", seed);
         response = await fetch("/api/render", { method: "POST", body: formData });
@@ -89,10 +87,12 @@ function App() {
       if (contentType.includes("video/mp4")) {
         if (!response.ok) throw new Error("Rendern fehlgeschlagen.");
         const blob = await response.blob();
+        const selectedHeader = response.headers.get("X-FaithCut-Selected");
+        const durationHeader = response.headers.get("X-FaithCut-Duration");
         setResult({
           url: URL.createObjectURL(blob),
-          duration: audio ? "Audio" : length,
-          selected: []
+          duration: durationHeader || (audio ? "Audio" : Number(count) * Number(imageDuration)),
+          selected: selectedHeader ? JSON.parse(decodeURIComponent(selectedHeader)) : []
         });
         setStatus("done");
         return;
@@ -190,10 +190,6 @@ function App() {
             />
           </label>
           <label className="field">
-            <span>Laenge ohne Audio</span>
-            <input type="number" min="1" max="600" value={length} onChange={(event) => setLength(event.target.value)} />
-          </label>
-          <label className="field">
             <span>Seed fuer gleiche Auswahl</span>
             <input value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="z.B. psalm23" />
           </label>
@@ -235,8 +231,8 @@ function App() {
         <aside className="panel render-panel">
           <h2>Export</h2>
           <p>
-            Die zufaellig ausgewaehlten Bilder werden einmal festgelegt und danach in derselben Reihenfolge wiederholt,
-            bis die gewaehlte Video-Laenge erreicht ist.
+            Ohne Audio laeuft jedes ausgewaehlte Bild genau einmal. Wiederholt wird nur im lokalen Audio-Modus,
+            damit die Bildfolge zur Audio-Laenge passt.
           </p>
           {needsDriveCheck && <p className="message warn">Pruefe zuerst mit `Drive-Bilder laden`, ob der Ordner gelesen werden kann.</p>}
           <button className="render-button" disabled={!canRender} type="submit">
@@ -247,7 +243,7 @@ function App() {
           {result && (
             <div className="result">
               <video src={result.url} controls />
-              <a href={result.url} download>
+              <a href={result.url} download="faithcut.mp4">
                 MP4 herunterladen
               </a>
               <small>
