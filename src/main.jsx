@@ -65,7 +65,10 @@ function App() {
 
     try {
       let response;
-      if (driveFolderUrl.trim()) {
+      // Lokale Uploads / Server-Ordner haben Vorrang. Nur wenn nichts Lokales
+      // gewaehlt ist, wird der Google-Drive-Pfad genutzt (braucht API-Key).
+      const useLocal = images.length > 0 || folderPath.trim();
+      if (!useLocal && driveFolderUrl.trim()) {
         const formData = new FormData();
         formData.append("driveFolderUrl", driveFolderUrl);
         formData.append("count", count);
@@ -107,8 +110,30 @@ function App() {
         return;
       }
 
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Rendern fehlgeschlagen.");
+      // Body nur EINMAL als Text lesen, dann defensiv JSON parsen.
+      // Bei Plattform-Fehlern (Timeout, Crash, 413, 404) liefert Vercel eine
+      // HTML-Seite. response.json() darauf wirft auf Safari/iOS die kryptische
+      // Meldung "The string did not match the expected pattern." – das fangen wir hier ab.
+      const raw = await response.text();
+      let data = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch {
+        // Antwort ist kein JSON (HTML-Fehlerseite o. Ae.)
+      }
+
+      if (!response.ok) {
+        const detail = raw ? raw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) : "";
+        throw new Error(
+          (data && data.error) ||
+            `Render fehlgeschlagen (HTTP ${response.status} ${response.statusText}). ` +
+              `Haeufige Ursachen: Timeout (max. 60s), Datei groesser als das Vercel-Limit von 4,5 MB, ` +
+              `oder FFmpeg laeuft serverseitig nicht.` +
+              (detail ? ` Server-Antwort: ${detail}` : "")
+        );
+      }
+
+      if (!data) throw new Error("Unerwartete Server-Antwort (kein gueltiges JSON).");
       setResult(data);
       setStatus("done");
     } catch (err) {
