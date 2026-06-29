@@ -162,12 +162,12 @@ export async function normalizeFrameImages({ images, workDir }) {
   return normalized;
 }
 
-export async function renderVideo({ images, audioPath, options, workDir, outputPath }) {
+export async function renderVideo({ images, audioPath, options, workDir, outputPath, imagesAlreadySelected = false }) {
   if (images.length < options.count) {
     throw new Error(`Nur ${images.length} Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
   }
 
-  const selectedImages = sample(images, options.count, options.seed);
+  const selectedImages = imagesAlreadySelected ? images.slice(0, options.count) : sample(images, options.count, options.seed);
   const audioDelay = audioPath ? options.audioDelay : 0;
   const tailPadding = audioPath ? options.tailPadding : 0;
   const targetDuration = audioPath

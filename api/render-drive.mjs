@@ -62,7 +62,8 @@ export default async function handler(req, res) {
       throw new Error(`Nur ${driveImages.length} Drive-Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
     }
 
-    const chosenMeta = sample(driveImages, driveImages.length, options.seed);
+    const randomSeed = options.seed || crypto.randomUUID();
+    const chosenMeta = sample(driveImages, driveImages.length, randomSeed);
     const images = [];
     for (const file of chosenMeta) {
       const imagePath = await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir });
@@ -80,7 +81,7 @@ export default async function handler(req, res) {
     }
 
     const outputPath = path.join(workDir, "faithcut.mp4");
-    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath });
+    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath, imagesAlreadySelected: true });
     const buffer = await fs.readFile(outputPath);
     if (buffer.length > 4_300_000) {
       throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Bilderanzahl oder Sekunden pro Bild.");
@@ -90,7 +91,6 @@ export default async function handler(req, res) {
     res.setHeader("Content-Length", String(buffer.length));
     res.setHeader("Content-Disposition", `attachment; filename="faithcut-${jobId}.mp4"`);
     res.setHeader("X-FaithCut-Duration", String(renderResult.duration));
-    res.setHeader("X-FaithCut-Selected", encodeURIComponent(JSON.stringify(renderResult.selected)));
     res.status(200).send(buffer);
   } catch (error) {
     res.status(500).json({ error: error.message });

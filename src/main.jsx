@@ -97,12 +97,11 @@ function App() {
       if (contentType.includes("video/mp4")) {
         if (!response.ok) throw new Error("Rendern fehlgeschlagen.");
         const blob = await response.blob();
-        const selectedHeader = response.headers.get("X-FaithCut-Selected");
         const durationHeader = response.headers.get("X-FaithCut-Duration");
         setResult({
           url: URL.createObjectURL(blob),
           duration: durationHeader || (audio ? "Audio" : Number(count) * Number(imageDuration)),
-          selected: selectedHeader ? JSON.parse(decodeURIComponent(selectedHeader)) : []
+          selected: []
         });
         setStatus("done");
         return;
@@ -200,8 +199,8 @@ function App() {
             />
           </label>
           <label className="field">
-            <span>Seed fuer gleiche Auswahl</span>
-            <input value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="z.B. psalm23" />
+            <span>Seed nur fuer feste Reihenfolge</span>
+            <input value={seed} onChange={(event) => setSeed(event.target.value)} placeholder="Leer lassen = jedes Mal random" />
           </label>
           <div className="preset-row" role="radiogroup" aria-label="Filter Preset">
             {["nostalgie", "lebendig", "clean"].map((item) => (
