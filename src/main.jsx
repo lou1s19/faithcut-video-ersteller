@@ -71,6 +71,7 @@ function App() {
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
         formData.append("audioDelay", "1");
+        formData.append("tailPadding", "1");
         formData.append("preset", preset);
         formData.append("seed", seed);
         if (audio) formData.append("audio", audio);
@@ -86,6 +87,7 @@ function App() {
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
         formData.append("audioDelay", "1");
+        formData.append("tailPadding", "1");
         formData.append("preset", preset);
         formData.append("seed", seed);
         response = await fetch("/api/render", { method: "POST", body: formData });
@@ -216,21 +218,6 @@ function App() {
         </section>
 
         <section className="preview-area">
-          <div className={`video-frame ${preset}`}>
-            {previewImages.length ? (
-              <div className="image-grid">
-                {previewImages.map((src, index) => (
-                  <img src={src} alt={`Vorschau ${index + 1}`} key={src} />
-                ))}
-              </div>
-            ) : (
-              <div className="empty-preview">
-                <strong>16:9 Vorschau</strong>
-                <span>Waehle Bilder aus, dann entsteht hier dein schneller Bildrhythmus.</span>
-              </div>
-            )}
-            <div className="vignette" />
-          </div>
           <div className="thumb-strip">
             {previewImages.length ? previewImages.map((src) => <img src={src} alt="" key={`thumb-${src}`} />) : <span>Noch keine Bilder geladen</span>}
           </div>
@@ -239,7 +226,8 @@ function App() {
         <aside className="panel render-panel">
           <h2>Export</h2>
           <p>
-            Mit Audio startet der Ton nach 1 Sekunde und die Bildfolge wiederholt sich bis zur Audio-Laenge.
+            Mit Audio startet der Ton nach 1 Sekunde und am Ende bleibt 1 Sekunde Pause.
+            Die Bildfolge wiederholt sich bis zur Audio-Laenge.
             Ohne Audio laeuft jedes ausgewaehlte Bild genau einmal.
           </p>
           {needsDriveCheck && <p className="message warn">Pruefe zuerst mit `Drive-Bilder laden`, ob der Ordner gelesen werden kann.</p>}

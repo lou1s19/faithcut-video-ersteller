@@ -136,6 +136,32 @@ export async function writeConcatFile({ selectedImages, imageDuration, targetDur
   await fs.writeFile(outputPath, `${lines.join("\n")}\n`, "utf8");
 }
 
+export async function normalizeFrameImages({ images, workDir }) {
+  const frameDir = path.join(workDir, "frames");
+  await fs.mkdir(frameDir, { recursive: true });
+
+  const normalized = [];
+  for (const [index, image] of images.entries()) {
+    const outputFrame = path.join(frameDir, `frame-${String(index + 1).padStart(3, "0")}.png`);
+    await run(ffmpegPath, [
+      "-y",
+      "-i",
+      image,
+      "-vf",
+      "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=rgb24",
+      "-frames:v",
+      "1",
+      "-update",
+      "1",
+      outputFrame
+    ]);
+    await validateImage(outputFrame);
+    normalized.push(outputFrame);
+  }
+
+  return normalized;
+}
+
 export async function renderVideo({ images, audioPath, options, workDir, outputPath }) {
   if (images.length < options.count) {
     throw new Error(`Nur ${images.length} Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
@@ -143,13 +169,15 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
 
   const selectedImages = sample(images, options.count, options.seed);
   const audioDelay = audioPath ? options.audioDelay : 0;
+  const tailPadding = audioPath ? options.tailPadding : 0;
   const targetDuration = audioPath
-    ? (await ffprobeDuration(audioPath)) + audioDelay
+    ? (await ffprobeDuration(audioPath)) + audioDelay + tailPadding
     : selectedImages.length * options.imageDuration;
   const concatPath = path.join(workDir, "bilder.txt");
+  const normalizedImages = await normalizeFrameImages({ images: selectedImages, workDir });
 
   await writeConcatFile({
-    selectedImages,
+    selectedImages: normalizedImages,
     imageDuration: options.imageDuration,
     targetDuration,
     outputPath: concatPath,
@@ -211,6 +239,7 @@ export function normalizeOptions(body) {
     imageDuration: Math.max(0.05, Number(body.imageDuration || 0.18)),
     length: Math.max(1, Number(body.length || 12)),
     audioDelay: Math.max(0, Number(body.audioDelay ?? 1)),
+    tailPadding: Math.max(0, Number(body.tailPadding ?? 1)),
     preset: filterPresets[body.preset] ? body.preset : "nostalgie",
     seed: body.seed || ""
   };

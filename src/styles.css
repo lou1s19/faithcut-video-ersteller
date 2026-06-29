@@ -178,80 +178,23 @@ input {
   min-width: 0;
 }
 
-.video-frame {
-  aspect-ratio: 16 / 9;
-  background: #20252c;
-  border-radius: 8px;
-  box-shadow: 0 20px 55px rgba(31, 37, 45, 0.16);
-  overflow: hidden;
-  position: relative;
-}
-
-.image-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  height: 100%;
-}
-
-.image-grid img {
-  height: 100%;
-  object-fit: cover;
-  width: 100%;
-}
-
-.video-frame.nostalgie .image-grid {
-  filter: saturate(1.34) contrast(1.08) sepia(0.16);
-}
-
-.video-frame.lebendig .image-grid {
-  filter: saturate(1.55) contrast(1.12);
-}
-
-.video-frame.clean .image-grid {
-  filter: saturate(1.14) contrast(1.04);
-}
-
-.vignette {
-  background: radial-gradient(circle at center, transparent 42%, rgba(0, 0, 0, 0.4) 100%);
-  inset: 0;
-  pointer-events: none;
-  position: absolute;
-}
-
-.empty-preview {
-  align-items: center;
-  color: #edf3f8;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  height: 100%;
-  justify-content: center;
-  padding: 20px;
-  text-align: center;
-}
-
-.empty-preview strong {
-  font-size: clamp(28px, 4vw, 52px);
-}
-
-.empty-preview span {
-  color: #b9c3cf;
-  max-width: 410px;
-}
-
 .thumb-strip {
   align-items: center;
+  background: #ffffff;
+  border: 1px solid #dfe5eb;
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(31, 37, 45, 0.07);
   display: flex;
   gap: 10px;
-  min-height: 82px;
+  min-height: 118px;
   overflow-x: auto;
-  padding: 14px 2px 0;
+  padding: 16px;
 }
 
 .thumb-strip img {
   aspect-ratio: 16 / 9;
   border-radius: 6px;
-  height: 66px;
+  height: 86px;
   object-fit: cover;
 }
 

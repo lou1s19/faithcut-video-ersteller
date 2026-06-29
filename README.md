@@ -6,7 +6,7 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern und optionaler A
 
 - Viele Bilder im Browser hochladen oder einen lokalen Server-Ordner angeben
 - Einen oeffentlichen Google-Drive-Ordner als Bildquelle nutzen
-- Optional Audio hochladen. Der Ton startet nach 1 Sekunde.
+- Optional Audio hochladen. Der Ton startet nach 1 Sekunde, und am Ende bleibt 1 Sekunde Pause.
 - Zufaellig z.B. 10 Bilder auswaehlen
 - Die zufaellig ausgewaehlte Reihenfolge fixieren und bis zur Audio-Laenge wiederholen
 - Schnelle Bildwechsel einstellen
@@ -46,7 +46,7 @@ Zufaellige Bilder x Sekunden pro Bild
 
 Beispiel: `10` Bilder x `0.18`s = `1.8`s Video.
 
-Mit Audio wird die zufaellige Bildfolge wiederholt, bis die Audio-Laenge plus 1 Sekunde Intro-Stille erreicht ist.
+Mit Audio wird die zufaellige Bildfolge wiederholt, bis die Audio-Laenge plus 1 Sekunde Intro-Stille und 1 Sekunde Endpause erreicht ist.
 
 Hinweis fuer Vercel: Lange Videos koennen wegen Serverless-Response-Limits zu gross werden. In dem Fall zeigt die App einen Fehler an. Fuer lange 1-2-Minuten-Videos ist spaeter ein Storage-Export wie Vercel Blob oder Cloudflare R2 besser.
 
