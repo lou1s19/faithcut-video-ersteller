@@ -33,7 +33,10 @@ Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Ser
 1. Erstelle in Google Drive einen Ordner mit deinen Bildern.
 2. Teile den Ordner so, dass jeder mit Link ihn ansehen kann.
 3. Kopiere den Ordner-Link in der App in `Google-Drive-Bilderordner`.
-4. Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder.
+4. Klicke in der App auf `Drive-Bilder laden`.
+5. Exportiere erst, wenn die App anzeigt, wie viele Bilder gefunden wurden.
+
+Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder.
 
 Die App nutzt die Google Drive API. Dafuer brauchst du einen API-Key:
 

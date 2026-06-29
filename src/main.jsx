@@ -10,6 +10,9 @@ function App() {
   const [audio, setAudio] = useState(null);
   const [folderPath, setFolderPath] = useState("");
   const [driveFolderUrl, setDriveFolderUrl] = useState(defaultDriveFolderUrl);
+  const [driveImages, setDriveImages] = useState([]);
+  const [driveStatus, setDriveStatus] = useState("idle");
+  const [driveError, setDriveError] = useState("");
   const [count, setCount] = useState(10);
   const [imageDuration, setImageDuration] = useState(0.18);
   const [length, setLength] = useState(12);
@@ -27,8 +30,33 @@ function App() {
       .catch(() => setFfmpegReady(false));
   }, []);
 
-  const previewImages = useMemo(() => images.slice(0, 8).map((file) => URL.createObjectURL(file)), [images]);
+  const localPreviewImages = useMemo(() => images.slice(0, 8).map((file) => URL.createObjectURL(file)), [images]);
+  const drivePreviewImages = useMemo(() => driveImages.slice(0, 8).map((image) => image.thumbnailUrl), [driveImages]);
+  const previewImages = localPreviewImages.length ? localPreviewImages : drivePreviewImages;
   const canRender = (images.length > 0 || folderPath.trim() || driveFolderUrl.trim()) && status !== "rendering";
+  const needsDriveCheck = driveFolderUrl.trim() && driveImages.length === 0;
+
+  async function loadDriveImages() {
+    setDriveStatus("loading");
+    setDriveError("");
+    setDriveImages([]);
+    setResult(null);
+
+    try {
+      const response = await fetch("/api/drive-images", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ driveFolderUrl })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Drive-Bilder konnten nicht geladen werden.");
+      setDriveImages(data.images || []);
+      setDriveStatus("loaded");
+    } catch (err) {
+      setDriveError(err.message);
+      setDriveStatus("error");
+    }
+  }
 
   async function renderVideo(event) {
     event.preventDefault();
@@ -110,10 +138,25 @@ function App() {
             <span>Google-Drive-Bilderordner</span>
             <input
               value={driveFolderUrl}
-              onChange={(event) => setDriveFolderUrl(event.target.value)}
+              onChange={(event) => {
+                setDriveFolderUrl(event.target.value);
+                setDriveImages([]);
+                setDriveStatus("idle");
+                setDriveError("");
+              }}
               placeholder="https://drive.google.com/drive/folders/..."
             />
           </label>
+          <button className="secondary-button" type="button" onClick={loadDriveImages} disabled={!driveFolderUrl.trim() || driveStatus === "loading"}>
+            {driveStatus === "loading" ? "Lade Drive-Bilder..." : "Drive-Bilder laden"}
+          </button>
+          {driveStatus === "loaded" && (
+            <p className={`drive-status ${driveImages.length < Number(count) ? "warn" : "ok"}`}>
+              {driveImages.length} Drive-Bilder gefunden
+              {driveImages.length < Number(count) ? ` · mindestens ${count} benoetigt` : ""}
+            </p>
+          )}
+          {driveError && <p className="drive-status error">{driveError}</p>}
 
           <label className="field">
             <span>Oder lokaler Server-Ordner</span>
@@ -193,8 +236,9 @@ function App() {
           <h2>Export</h2>
           <p>
             Die zufaellig ausgewaehlten Bilder werden einmal festgelegt und danach in derselben Reihenfolge wiederholt,
-            bis die Audio-Laenge erreicht ist.
+            bis die gewaehlte Video-Laenge erreicht ist.
           </p>
+          {needsDriveCheck && <p className="message warn">Pruefe zuerst mit `Drive-Bilder laden`, ob der Ordner gelesen werden kann.</p>}
           <button className="render-button" disabled={!canRender} type="submit">
             {status === "rendering" ? "Rendere Video..." : "Video erstellen"}
           </button>

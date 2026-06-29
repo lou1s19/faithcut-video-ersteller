@@ -50,6 +50,21 @@ export async function listDriveImages({ folderUrl, apiKey, maxFiles = 200 }) {
   return files;
 }
 
+export function driveThumbnailUrl(fileId, size = 240) {
+  const id = extractDriveId(fileId);
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${size}`;
+}
+
+export function serializeDriveImage(file) {
+  return {
+    id: file.id,
+    name: file.name,
+    mimeType: file.mimeType,
+    size: file.size ? Number(file.size) : null,
+    thumbnailUrl: driveThumbnailUrl(file.id)
+  };
+}
+
 export async function downloadDriveFile({ fileId, name, apiKey, outputDir }) {
   if (!apiKey) throw new Error("GOOGLE_DRIVE_API_KEY fehlt.");
   const id = extractDriveId(fileId);

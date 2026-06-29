@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import multer from "multer";
-import { downloadDriveFile, listDriveImages } from "./drive.mjs";
+import { downloadDriveFile, listDriveImages, serializeDriveImage } from "./drive.mjs";
 import { ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample } from "./render-core.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +92,19 @@ app.post("/api/render-drive", async (req, res) => {
     const outputPath = path.join(exportDir, outputFile);
     const renderResult = await renderVideo({ images, audioPath: null, options, workDir, outputPath });
     res.json({ url: `/exports/${outputFile}`, ...renderResult });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post("/api/drive-images", async (req, res) => {
+  try {
+    const files = await listDriveImages({
+      folderUrl: req.body.driveFolderUrl,
+      apiKey: process.env.GOOGLE_DRIVE_API_KEY,
+      maxFiles: 300
+    });
+    res.json({ count: files.length, images: files.map(serializeDriveImage) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
