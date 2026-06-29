@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
+const defaultDriveFolderUrl = "https://drive.google.com/drive/folders/1cEXf5gvFecfhSmN_2ScZKoFK7BmqGJpv?usp=sharing";
+const audioAccept = ".mp3,.wav,.m4a,.aac,.ogg,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg";
+
 function App() {
   const [images, setImages] = useState([]);
   const [audio, setAudio] = useState(null);
   const [folderPath, setFolderPath] = useState("");
-  const [driveFolderUrl, setDriveFolderUrl] = useState("");
+  const [driveFolderUrl, setDriveFolderUrl] = useState(defaultDriveFolderUrl);
   const [driveAudioUrl, setDriveAudioUrl] = useState("");
   const [count, setCount] = useState(10);
   const [imageDuration, setImageDuration] = useState(0.18);
@@ -123,7 +126,7 @@ function App() {
           </label>
 
           <label className="dropzone compact">
-            <input type="file" accept="audio/*" onChange={(event) => setAudio(event.target.files?.[0] || null)} />
+            <input type="file" accept={audioAccept} onChange={(event) => setAudio(event.target.files?.[0] || null)} />
             <span>Audio hinzufuegen</span>
             <small>{audio ? audio.name : "Optional: MP3, WAV, M4A"}</small>
           </label>
