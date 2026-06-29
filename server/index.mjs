@@ -1,0 +1,107 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import multer from "multer";
+import { downloadDriveFile, listDriveImages } from "./drive.mjs";
+import { ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample } from "./render-core.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+const uploadDir = path.join(rootDir, "uploads");
+const exportDir = path.join(rootDir, "exports");
+const port = Number(process.env.PORT || 3333);
+
+await fs.mkdir(uploadDir, { recursive: true });
+await fs.mkdir(exportDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: async (req, _file, cb) => {
+    const jobId = req.jobId || crypto.randomUUID();
+    req.jobId = jobId;
+    const folder = path.join(uploadDir, jobId);
+    await fs.mkdir(folder, { recursive: true });
+    cb(null, folder);
+  },
+  filename: (_req, file, cb) => {
+    const safeName = file.originalname.replace(/[^\w.\- ]+/g, "_");
+    cb(null, `${crypto.randomUUID()}-${safeName}`);
+  }
+});
+
+const upload = multer({ storage });
+const app = express();
+app.use(express.json({ limit: "2mb" }));
+app.use("/exports", express.static(exportDir));
+
+if (process.env.NODE_ENV === "production") {
+  app.use(express.static(path.join(rootDir, "dist")));
+}
+
+app.get("/api/health", async (_req, res) => {
+  try {
+    await run(ffmpegPath, ["-version"]);
+    await run(ffprobePath, ["-version"]);
+    res.json({ ffmpeg: true });
+  } catch {
+    res.json({ ffmpeg: false });
+  }
+});
+
+app.post("/api/render", upload.fields([{ name: "images" }, { name: "audio", maxCount: 1 }]), async (req, res) => {
+  try {
+    const options = normalizeOptions(req.body);
+    const uploadedImages = req.files?.images?.map((file) => file.path) || [];
+    const folderPath = String(req.body.folderPath || "").trim();
+    const folderImages = folderPath ? await findImages(folderPath) : [];
+    const images = [...uploadedImages, ...folderImages];
+    const audioPath = req.files?.audio?.[0]?.path;
+    const jobId = req.jobId || crypto.randomUUID();
+    const workDir = path.join(uploadDir, jobId);
+    await fs.mkdir(workDir, { recursive: true });
+    const outputFile = `faithcut-${jobId}.mp4`;
+    const outputPath = path.join(exportDir, outputFile);
+    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath });
+    res.json({ url: `/exports/${outputFile}`, ...renderResult });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post("/api/render-drive", async (req, res) => {
+  try {
+    const apiKey = process.env.GOOGLE_DRIVE_API_KEY;
+    const options = normalizeOptions(req.body);
+    const jobId = crypto.randomUUID();
+    const workDir = path.join(uploadDir, jobId);
+    await fs.mkdir(workDir, { recursive: true });
+
+    const driveImages = await listDriveImages({ folderUrl: req.body.driveFolderUrl, apiKey });
+    if (driveImages.length < options.count) {
+      throw new Error(`Nur ${driveImages.length} Drive-Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
+    }
+
+    const sampled = sample(driveImages, options.count, options.seed);
+    const images = [];
+    for (const file of sampled) {
+      images.push(await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir }));
+    }
+
+    const audioId = String(req.body.driveAudioUrl || "").trim();
+    const audioPath = audioId
+      ? await downloadDriveFile({ fileId: audioId, name: "drive-audio", apiKey, outputDir: workDir })
+      : null;
+
+    const outputFile = `faithcut-${jobId}.mp4`;
+    const outputPath = path.join(exportDir, outputFile);
+    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath });
+    res.json({ url: `/exports/${outputFile}`, ...renderResult });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.listen(port, () => {
+  console.log(`FaithCut server laeuft auf http://127.0.0.1:${port}`);
+});

@@ -1,0 +1,161 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import ffmpegStatic from "ffmpeg-static";
+import ffprobeStatic from "ffprobe-static";
+
+export const imageExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"]);
+
+export const filterPresets = {
+  nostalgie:
+    "fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=saturation=1.35:contrast=1.08:brightness=0.02,curves=vintage,vignette=PI/5",
+  lebendig:
+    "fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=saturation=1.55:contrast=1.12:brightness=0.015,vignette=PI/6",
+  clean:
+    "fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=saturation=1.18:contrast=1.04"
+};
+
+export const ffmpegPath = process.env.FFMPEG_PATH || ffmpegStatic || "ffmpeg";
+export const ffprobePath = process.env.FFPROBE_PATH || ffprobeStatic.path || "ffprobe";
+
+export function run(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args);
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderr || `${command} exited with code ${code}`));
+    });
+  });
+}
+
+export function ffprobeDuration(audioPath) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(ffprobePath, [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "default=noprint_wrappers=1:nokey=1",
+      audioPath
+    ]);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) reject(new Error(stderr || "Audio-Laenge konnte nicht gelesen werden."));
+      else resolve(Number.parseFloat(stdout.trim()));
+    });
+  });
+}
+
+export async function findImages(folder) {
+  const entries = await fs.readdir(folder, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const fullPath = path.join(folder, entry.name);
+    if (entry.isDirectory()) files.push(...(await findImages(fullPath)));
+    if (entry.isFile() && imageExtensions.has(path.extname(entry.name).toLowerCase())) files.push(fullPath);
+  }
+  return files.sort((a, b) => a.localeCompare(b));
+}
+
+export function seededRandom(seed) {
+  if (!seed) return Math.random;
+  let state = crypto.createHash("sha256").update(String(seed)).digest().readUInt32LE(0);
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+export function sample(files, count, seed) {
+  const rand = seededRandom(seed);
+  const copy = [...files];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, count);
+}
+
+function concatLine(filePath) {
+  return `file '${path.resolve(filePath).replaceAll("'", "'\\''")}'`;
+}
+
+export async function writeConcatFile({ selectedImages, imageDuration, targetDuration, outputPath }) {
+  const sequenceDuration = selectedImages.length * imageDuration;
+  const loops = Math.max(1, Math.ceil(targetDuration / sequenceDuration));
+  const timeline = Array.from({ length: loops }, () => selectedImages).flat();
+  const lines = [];
+  for (const image of timeline) {
+    lines.push(concatLine(image));
+    lines.push(`duration ${imageDuration.toFixed(6)}`);
+  }
+  lines.push(concatLine(timeline[timeline.length - 1]));
+  await fs.writeFile(outputPath, `${lines.join("\n")}\n`, "utf8");
+}
+
+export async function renderVideo({ images, audioPath, options, workDir, outputPath }) {
+  if (images.length < options.count) {
+    throw new Error(`Nur ${images.length} Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
+  }
+
+  const selectedImages = sample(images, options.count, options.seed);
+  const targetDuration = audioPath ? await ffprobeDuration(audioPath) : options.length;
+  const concatPath = path.join(workDir, "bilder.txt");
+
+  await writeConcatFile({
+    selectedImages,
+    imageDuration: options.imageDuration,
+    targetDuration,
+    outputPath: concatPath
+  });
+
+  const args = ["-y", "-f", "concat", "-safe", "0", "-i", concatPath];
+  if (audioPath) args.push("-i", audioPath);
+  args.push(
+    "-vf",
+    filterPresets[options.preset],
+    "-t",
+    targetDuration.toFixed(3),
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    "-r",
+    "30"
+  );
+  if (audioPath) args.push("-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest");
+  args.push(outputPath);
+
+  await run(ffmpegPath, args);
+  return {
+    duration: Number(targetDuration.toFixed(2)),
+    selected: selectedImages.map((image) => path.basename(image))
+  };
+}
+
+export function normalizeOptions(body) {
+  return {
+    count: Math.max(1, Number(body.count || 10)),
+    imageDuration: Math.max(0.05, Number(body.imageDuration || 0.18)),
+    length: Math.max(1, Number(body.length || 12)),
+    preset: filterPresets[body.preset] ? body.preset : "nostalgie",
+    seed: body.seed || ""
+  };
+}

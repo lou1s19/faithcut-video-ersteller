@@ -1,0 +1,96 @@
+# FaithCut Video-Ersteller
+
+Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern und optionaler Audio-Datei.
+
+## Was die App kann
+
+- Viele Bilder im Browser hochladen oder einen lokalen Server-Ordner angeben
+- Einen oeffentlichen Google-Drive-Ordner als Bildquelle nutzen
+- Optional eine Audio-Datei oder einen Google-Drive-Audio-Link nutzen
+- Optional Audio hochladen
+- Zufaellig z.B. 10 Bilder auswaehlen
+- Die zufaellig ausgewaehlte Reihenfolge fixieren und bis zur Audio-Laenge wiederholen
+- Schnelle Bildwechsel einstellen
+- Filter anwenden: `nostalgie`, `lebendig`, `clean`
+- MP4 in 1920x1080 exportieren
+
+## Lokal starten
+
+```bash
+npm install
+npm run dev
+```
+
+Dann im Browser oeffnen:
+
+```text
+http://127.0.0.1:5173
+```
+
+## Google Drive einrichten
+
+Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Serverless Functions schnell an Grenzen stossen.
+
+1. Erstelle in Google Drive einen Ordner mit deinen Bildern.
+2. Teile den Ordner so, dass jeder mit Link ihn ansehen kann.
+3. Kopiere den Ordner-Link in der App in `Google-Drive-Bilderordner`.
+4. Optional: Lade Audio in Drive hoch, teile die Datei per Link und kopiere den Link in `Drive-Audio-Link`.
+
+Die App nutzt die Google Drive API. Dafuer brauchst du einen API-Key:
+
+1. Google Cloud Console oeffnen.
+2. Projekt erstellen oder auswaehlen.
+3. `Google Drive API` aktivieren.
+4. API-Key erstellen.
+5. Lokal oder auf Vercel als Environment Variable setzen:
+
+```text
+GOOGLE_DRIVE_API_KEY=dein_key
+```
+
+## Auf Vercel deployen
+
+Build Command:
+
+```bash
+npm run build
+```
+
+Output Directory:
+
+```text
+dist
+```
+
+Environment Variable:
+
+```text
+GOOGLE_DRIVE_API_KEY=dein_key
+```
+
+Wichtig: Die Vercel-Route rendert direkt aus Google Drive. Lokale Uploads und lokale Ordnerpfade sind fuer lokale Nutzung gedacht.
+
+## Empfohlene Werte
+
+Fuer schnelle christliche Shorts:
+
+- Zufaellige Bilder: `10`
+- Sekunden pro Bild: `0.16` bis `0.22`
+- Preset: `nostalgie`
+- Seed: z.B. `psalm23`, wenn du dieselbe Auswahl reproduzieren willst
+
+## Lokale Uploads
+
+```bash
+brew install ffmpeg
+```
+
+Die App bringt fuer Vercel eigene FFmpeg-Binaries mit. Lokal nutzt sie ebenfalls diese Binaries, aber systemweites FFmpeg ist trotzdem praktisch fuer eigene Tests.
+
+## Ausgabe
+
+Lokal gespeicherte Videos landen in:
+
+```text
+exports/
+```
