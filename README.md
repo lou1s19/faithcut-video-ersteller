@@ -6,7 +6,6 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern und optionaler A
 
 - Viele Bilder im Browser hochladen oder einen lokalen Server-Ordner angeben
 - Einen oeffentlichen Google-Drive-Ordner als Bildquelle nutzen
-- Optional eine Audio-Datei oder einen Google-Drive-Audio-Link nutzen
 - Optional Audio hochladen
 - Zufaellig z.B. 10 Bilder auswaehlen
 - Die zufaellig ausgewaehlte Reihenfolge fixieren und bis zur Audio-Laenge wiederholen
@@ -34,7 +33,7 @@ Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Ser
 1. Erstelle in Google Drive einen Ordner mit deinen Bildern.
 2. Teile den Ordner so, dass jeder mit Link ihn ansehen kann.
 3. Kopiere den Ordner-Link in der App in `Google-Drive-Bilderordner`.
-4. Optional: Lade Audio in Drive hoch, teile die Datei per Link und kopiere den Link in `Drive-Audio-Link`.
+4. Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder.
 
 Die App nutzt die Google Drive API. Dafuer brauchst du einen API-Key:
 

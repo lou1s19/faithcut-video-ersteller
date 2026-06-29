@@ -34,12 +34,8 @@ export default async function handler(req, res) {
       images.push(await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir }));
     }
 
-    const audioPath = body.driveAudioUrl
-      ? await downloadDriveFile({ fileId: body.driveAudioUrl, name: "drive-audio", apiKey, outputDir: workDir })
-      : null;
-
     const outputPath = path.join(workDir, "faithcut.mp4");
-    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath });
+    const renderResult = await renderVideo({ images, audioPath: null, options, workDir, outputPath });
     const buffer = await fs.readFile(outputPath);
 
     res.setHeader("Content-Type", "video/mp4");

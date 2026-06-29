@@ -88,14 +88,9 @@ app.post("/api/render-drive", async (req, res) => {
       images.push(await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir }));
     }
 
-    const audioId = String(req.body.driveAudioUrl || "").trim();
-    const audioPath = audioId
-      ? await downloadDriveFile({ fileId: audioId, name: "drive-audio", apiKey, outputDir: workDir })
-      : null;
-
     const outputFile = `faithcut-${jobId}.mp4`;
     const outputPath = path.join(exportDir, outputFile);
-    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath });
+    const renderResult = await renderVideo({ images, audioPath: null, options, workDir, outputPath });
     res.json({ url: `/exports/${outputFile}`, ...renderResult });
   } catch (error) {
     res.status(500).json({ error: error.message });

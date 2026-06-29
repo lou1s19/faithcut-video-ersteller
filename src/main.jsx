@@ -10,7 +10,6 @@ function App() {
   const [audio, setAudio] = useState(null);
   const [folderPath, setFolderPath] = useState("");
   const [driveFolderUrl, setDriveFolderUrl] = useState(defaultDriveFolderUrl);
-  const [driveAudioUrl, setDriveAudioUrl] = useState("");
   const [count, setCount] = useState(10);
   const [imageDuration, setImageDuration] = useState(0.18);
   const [length, setLength] = useState(12);
@@ -43,7 +42,7 @@ function App() {
         response = await fetch("/api/render-drive", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ driveFolderUrl, driveAudioUrl, count, imageDuration, length, preset, seed })
+          body: JSON.stringify({ driveFolderUrl, count, imageDuration, length, preset, seed })
         });
       } else {
         const formData = new FormData();
@@ -64,7 +63,7 @@ function App() {
         const blob = await response.blob();
         setResult({
           url: URL.createObjectURL(blob),
-          duration: audio || driveAudioUrl ? "Audio" : length,
+          duration: audio ? "Audio" : length,
           selected: []
         });
         setStatus("done");
@@ -129,15 +128,6 @@ function App() {
             <input type="file" accept={audioAccept} onChange={(event) => setAudio(event.target.files?.[0] || null)} />
             <span>Audio hinzufuegen</span>
             <small>{audio ? audio.name : "Optional: MP3, WAV, M4A"}</small>
-          </label>
-
-          <label className="field">
-            <span>Oder Drive-Audio-Link</span>
-            <input
-              value={driveAudioUrl}
-              onChange={(event) => setDriveAudioUrl(event.target.value)}
-              placeholder="https://drive.google.com/file/d/..."
-            />
           </label>
 
           <h2>Video-Look</h2>
