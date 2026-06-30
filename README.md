@@ -12,7 +12,7 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern als wiederholbar
 - Einstellen, wie oft sich die Bildfolge wiederholt
 - Schnelle Bildwechsel einstellen
 - Filter anwenden: `nostalgie`, `lebendig`, `clean`
-- MP4 in 1280x720 exportieren, damit Vercel-Downloads klein und stabil bleiben
+- Komprimiertes MP4 in 960x540 exportieren, damit Vercel-Downloads klein und stabil bleiben
 
 ## Lokal starten
 

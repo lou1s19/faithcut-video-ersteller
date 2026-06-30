@@ -7,14 +7,31 @@ import ffprobeStatic from "ffprobe-static";
 
 export const imageExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"]);
 export const defaultAutoImageLimit = 9;
+export const videoExportSettings = {
+  width: 960,
+  height: 540,
+  fps: 24,
+  targetBytes: 3_600_000,
+  minBitrateKbps: 380,
+  maxBitrateKbps: 1100
+};
+
+function frameFitFilter({ includeFormat = false } = {}) {
+  const filters = [
+    `scale=${videoExportSettings.width}:${videoExportSettings.height}:force_original_aspect_ratio=increase`,
+    `crop=${videoExportSettings.width}:${videoExportSettings.height}`
+  ];
+  if (includeFormat) filters.push("format=rgb24");
+  return filters.join(",");
+}
 
 export const filterPresets = {
   nostalgie:
-    "fps=30,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=saturation=1.35:contrast=1.08:brightness=0.02,curves=vintage,vignette=PI/5",
+    `fps=${videoExportSettings.fps},${frameFitFilter()},eq=saturation=1.35:contrast=1.08:brightness=0.02,curves=vintage,vignette=PI/5`,
   lebendig:
-    "fps=30,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=saturation=1.55:contrast=1.12:brightness=0.015,vignette=PI/6",
+    `fps=${videoExportSettings.fps},${frameFitFilter()},eq=saturation=1.55:contrast=1.12:brightness=0.015,vignette=PI/6`,
   clean:
-    "fps=30,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=saturation=1.18:contrast=1.04"
+    `fps=${videoExportSettings.fps},${frameFitFilter()},eq=saturation=1.18:contrast=1.04`
 };
 
 export const ffmpegPath = process.env.FFMPEG_PATH || ffmpegStatic || "ffmpeg";
@@ -116,6 +133,16 @@ function timeoutBefore(deadlineMs, reserveMs = 1500) {
   return Math.max(1000, deadlineMs - Date.now() - reserveMs);
 }
 
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function targetBitrateKbps(durationSeconds) {
+  const seconds = Math.max(1, Number(durationSeconds) || 1);
+  const targetKbps = Math.floor((videoExportSettings.targetBytes * 8) / seconds / 1000);
+  return clamp(targetKbps, videoExportSettings.minBitrateKbps, videoExportSettings.maxBitrateKbps);
+}
+
 export async function findImages(folder) {
   const entries = await fs.readdir(folder, { withFileTypes: true });
   const files = [];
@@ -174,7 +201,7 @@ export async function normalizeFrameImages({ images, workDir, deadlineMs = null 
       "-i",
       image,
       "-vf",
-      "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=rgb24",
+      frameFitFilter({ includeFormat: true }),
       "-frames:v",
       "1",
       "-update",
@@ -216,18 +243,26 @@ export async function renderVideo({
     repeatCount: options.repeatCount
   });
 
+  const bitrateKbps = targetBitrateKbps(targetDuration);
   const args = ["-y", "-f", "concat", "-safe", "0", "-i", concatPath];
   args.push(
     "-vf",
     filterPresets[options.preset],
     "-t",
     targetDuration.toFixed(3),
+    "-an",
     "-c:v",
     "libx264",
     "-preset",
     "veryfast",
-    "-crf",
-    "28",
+    "-tune",
+    "stillimage",
+    "-b:v",
+    `${bitrateKbps}k`,
+    "-maxrate",
+    `${bitrateKbps}k`,
+    "-bufsize",
+    `${bitrateKbps * 2}k`,
     "-profile:v",
     "baseline",
     "-level",
@@ -237,7 +272,7 @@ export async function renderVideo({
     "-movflags",
     "+faststart",
     "-r",
-    "30"
+    String(videoExportSettings.fps)
   );
   args.push(outputPath);
 
