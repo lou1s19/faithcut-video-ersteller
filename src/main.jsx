@@ -6,12 +6,11 @@ const sourceOptions = [
   { id: "local", label: "Lokal hochladen", help: "Bilder direkt vom Rechner auswaehlen." },
   { id: "drive", label: "Google Drive", help: "Oeffentlichen Drive-Ordner verwenden." }
 ];
-const audioAccept = ".mp3,.wav,.m4a,.aac,.ogg,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg";
 
 function friendlyError(error, fallback) {
   const message = error?.message || fallback;
   if (/FUNCTION_INVOCATION_TIMEOUT|invocation timeout|504|timeout/i.test(message)) {
-    return "Der Render dauert fuer Vercel zu lange. Reduziere Bilderanzahl oder Audio-Laenge, oder rendere lokal mit npm run dev.";
+    return "Der Render dauert fuer Vercel zu lange. Reduziere Bilderanzahl, Sekunden pro Bild oder Wiederholungen, oder rendere lokal mit npm run dev.";
   }
   if (/string did not match|expected pattern/i.test(message)) {
     return "Der Link oder die Datei passt nicht zum erwarteten Format. Bitte pruefe die Auswahl und versuche es erneut.";
@@ -33,14 +32,14 @@ async function readJsonResponse(response, fallback) {
 function App() {
   const [sourceMode, setSourceMode] = useState("local");
   const [images, setImages] = useState([]);
-  const [audio, setAudio] = useState(null);
   const [folderPath, setFolderPath] = useState("");
   const [driveFolderUrl, setDriveFolderUrl] = useState("");
   const [driveImages, setDriveImages] = useState([]);
   const [driveStatus, setDriveStatus] = useState("idle");
   const [driveError, setDriveError] = useState("");
   const [count, setCount] = useState(10);
-  const [imageDuration, setImageDuration] = useState(0.18);
+  const [imageDuration, setImageDuration] = useState(0.5);
+  const [repeatCount, setRepeatCount] = useState(3);
   const [preset, setPreset] = useState("nostalgie");
   const [seed, setSeed] = useState("");
   const [status, setStatus] = useState("idle");
@@ -66,6 +65,7 @@ function App() {
   const canRender = (isDriveMode ? driveSourceReady : localSourceReady && !localNeedsMoreUploads) && status !== "rendering";
   const needsDriveCheck = isDriveMode && driveFolderUrl.trim() && driveStatus !== "loaded";
   const driveNeedsMoreImages = isDriveMode && driveStatus === "loaded" && driveImages.length < requestedCount;
+  const estimatedDuration = Math.max(1, requestedCount) * Number(imageDuration || 0) * Math.max(1, Number(repeatCount || 1));
 
   useEffect(() => {
     return () => {
@@ -120,11 +120,9 @@ function App() {
         formData.append("driveFolderUrl", driveFolderUrl.trim());
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
-        formData.append("audioDelay", "1");
-        formData.append("tailPadding", "1");
+        formData.append("repeatCount", repeatCount);
         formData.append("preset", preset);
         formData.append("seed", seed);
-        if (audio) formData.append("audio", audio);
         response = await fetch("/api/render-drive", {
           method: "POST",
           body: formData
@@ -132,12 +130,10 @@ function App() {
       } else {
         const formData = new FormData();
         images.forEach((file) => formData.append("images", file));
-        if (audio) formData.append("audio", audio);
         formData.append("folderPath", folderPath);
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
-        formData.append("audioDelay", "1");
-        formData.append("tailPadding", "1");
+        formData.append("repeatCount", repeatCount);
         formData.append("preset", preset);
         formData.append("seed", seed);
         response = await fetch("/api/render", { method: "POST", body: formData });
@@ -150,7 +146,7 @@ function App() {
         const durationHeader = response.headers.get("X-FaithCut-Duration");
         setResult({
           url: URL.createObjectURL(blob),
-          duration: durationHeader || (audio ? "Audio" : Number(count) * Number(imageDuration)),
+          duration: durationHeader || estimatedDuration,
           selected: []
         });
         setStatus("done");
@@ -172,7 +168,7 @@ function App() {
       <header className="topbar">
         <div>
           <h1>FaithCut</h1>
-          <p>Christliche Kurzvideos aus Bildern und Audio erstellen.</p>
+          <p>Christliche Kurzvideos aus Bildern als Foto-Loop erstellen.</p>
         </div>
         <div className={`health ${ffmpegReady ? "ok" : "warn"}`}>
           {ffmpegReady === null ? "Pruefe FFmpeg" : ffmpegReady ? "FFmpeg bereit" : "FFmpeg fehlt"}
@@ -254,12 +250,6 @@ function App() {
             </>
           )}
 
-          <label className="dropzone compact">
-            <input type="file" accept={audioAccept} onChange={(event) => setAudio(event.target.files?.[0] || null)} />
-            <span>Audio hinzufuegen</span>
-            <small>{audio ? audio.name : "Optional: MP3, WAV, M4A"}</small>
-          </label>
-
           <h2>Video-Look</h2>
           <label className="field">
             <span>Zufaellige Bilder</span>
@@ -274,6 +264,17 @@ function App() {
               step="0.01"
               value={imageDuration}
               onChange={(event) => setImageDuration(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Wiederholungen</span>
+            <input
+              type="number"
+              min="1"
+              max="30"
+              step="1"
+              value={repeatCount}
+              onChange={(event) => setRepeatCount(event.target.value)}
             />
           </label>
           <label className="field">
@@ -303,9 +304,8 @@ function App() {
         <aside className="panel render-panel">
           <h2>Export</h2>
           <p>
-            Mit Audio startet der Ton nach 1 Sekunde und am Ende bleibt 1 Sekunde Pause.
-            Die Bildfolge wiederholt sich bis zur Audio-Laenge.
-            Ohne Audio laeuft jedes ausgewaehlte Bild genau einmal.
+            Die ausgewaehlten Fotos laufen nacheinander ab und wiederholen sich so oft, wie du es einstellst.
+            Aktuell ergibt das ca. {Number.isFinite(estimatedDuration) ? estimatedDuration.toFixed(1) : "0.0"} Sekunden Video.
           </p>
           {!isDriveMode && localNeedsMoreUploads && (
             <p className="message warn">Du hast {images.length} Bilder hochgeladen, aber {requestedCount} ausgewaehlt. Lade mehr Bilder hoch oder senke die Anzahl.</p>

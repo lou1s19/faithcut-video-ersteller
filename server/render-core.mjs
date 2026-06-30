@@ -37,7 +37,7 @@ export function run(command, args, { timeoutMs } = {}) {
     child.on("close", (code) => {
       if (timer) clearTimeout(timer);
       if (timedOut) {
-        reject(new Error("Rendern dauert auf Vercel zu lange. Reduziere Bilderanzahl, Audio-Laenge oder rendere lokal mit npm run dev."));
+        reject(new Error("Rendern dauert auf Vercel zu lange. Reduziere Bilderanzahl, Sekunden pro Bild oder Wiederholungen, oder rendere lokal mit npm run dev."));
         return;
       }
       if (code === 0) resolve();
@@ -149,9 +149,8 @@ function concatLine(filePath) {
   return `file '${path.resolve(filePath).replaceAll("'", "'\\''")}'`;
 }
 
-export async function writeConcatFile({ selectedImages, imageDuration, targetDuration, outputPath, repeat }) {
-  const sequenceDuration = selectedImages.length * imageDuration;
-  const loops = repeat ? Math.max(1, Math.ceil(targetDuration / sequenceDuration)) : 1;
+export async function writeConcatFile({ selectedImages, imageDuration, outputPath, repeatCount }) {
+  const loops = Math.max(1, Number(repeatCount || 1));
   const timeline = Array.from({ length: loops }, () => selectedImages).flat();
   const lines = [];
   for (const image of timeline) {
@@ -190,7 +189,6 @@ export async function normalizeFrameImages({ images, workDir }) {
 
 export async function renderVideo({
   images,
-  audioPath,
   options,
   workDir,
   outputPath,
@@ -203,26 +201,20 @@ export async function renderVideo({
   }
 
   const selectedImages = imagesAlreadySelected ? images.slice(0, options.count) : sample(images, options.count, options.seed);
-  const audioDelay = audioPath ? options.audioDelay : 0;
-  const tailPadding = audioPath ? options.tailPadding : 0;
-  const targetDuration = audioPath
-    ? (await ffprobeDuration(audioPath, { timeoutMs: timeoutBefore(deadlineMs) })) + audioDelay + tailPadding
-    : selectedImages.length * options.imageDuration;
+  const targetDuration = selectedImages.length * options.imageDuration * options.repeatCount;
   if (targetDuration > maxTargetDuration) {
-    throw new Error(`Das Video waere ${Math.round(targetDuration)} Sekunden lang. Auf Vercel sind fuer diesen Render maximal ${maxTargetDuration} Sekunden vorgesehen. Nutze eine kuerzere Audio-Datei oder rendere lokal mit npm run dev.`);
+    throw new Error(`Das Video waere ${Math.round(targetDuration)} Sekunden lang. Auf Vercel sind fuer diesen Render maximal ${maxTargetDuration} Sekunden vorgesehen. Reduziere Bilder, Sekunden pro Bild oder Wiederholungen, oder rendere lokal mit npm run dev.`);
   }
   const concatPath = path.join(workDir, "bilder.txt");
 
   await writeConcatFile({
     selectedImages,
     imageDuration: options.imageDuration,
-    targetDuration,
     outputPath: concatPath,
-    repeat: Boolean(audioPath)
+    repeatCount: options.repeatCount
   });
 
   const args = ["-y", "-f", "concat", "-safe", "0", "-i", concatPath];
-  if (audioPath) args.push("-i", audioPath);
   args.push(
     "-vf",
     filterPresets[options.preset],
@@ -245,21 +237,6 @@ export async function renderVideo({
     "-r",
     "30"
   );
-  if (audioPath) {
-    const delayMs = Math.round(audioDelay * 1000);
-    args.push(
-      "-filter_complex",
-      `[1:a]adelay=${delayMs}:all=1[aud]`,
-      "-map",
-      "0:v:0",
-      "-map",
-      "[aud]",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "160k"
-    );
-  }
   args.push(outputPath);
 
   await run(ffmpegPath, args, { timeoutMs: timeoutBefore(deadlineMs) });
@@ -284,6 +261,7 @@ export function normalizeOptions(body) {
   return {
     count: Math.max(1, Number(body.count || 10)),
     imageDuration: Math.max(0.05, Number(body.imageDuration || 0.18)),
+    repeatCount: Math.max(1, Number(body.repeatCount || 1)),
     length: Math.max(1, Number(body.length || 12)),
     audioDelay: Math.max(0, Number(body.audioDelay ?? 1)),
     tailPadding: Math.max(0, Number(body.tailPadding ?? 1)),

@@ -8,7 +8,6 @@ import { normalizeOptions, renderVideo, sample } from "../server/render-core.mjs
 
 const serverlessRenderMs = 45_000;
 const maxServerlessImages = 12;
-const maxServerlessAudioSize = 12 * 1024 * 1024;
 const maxServerlessDuration = 20;
 
 export const config = {
@@ -36,12 +35,9 @@ function parseForm(req) {
   });
 }
 
-function enforceServerlessLimits({ options, audioFile }) {
+function enforceServerlessLimits({ options }) {
   if (options.count > maxServerlessImages) {
     throw new Error(`Auf Vercel sind maximal ${maxServerlessImages} Bilder pro Render empfohlen. Reduziere "Zufaellige Bilder" oder rendere lokal mit npm run dev.`);
-  }
-  if (audioFile?.size > maxServerlessAudioSize) {
-    throw new Error("Die Audio-Datei ist fuer Vercel zu gross. Nutze eine kuerzere/kleinere Datei oder rendere lokal mit npm run dev.");
   }
 }
 
@@ -55,20 +51,16 @@ export default async function handler(req, res) {
     const apiKey = process.env.GOOGLE_DRIVE_API_KEY;
     const contentType = req.headers["content-type"] || "";
     let body = {};
-    let audioPath = null;
 
     if (contentType.includes("multipart/form-data")) {
       const parsed = await parseForm(req);
       body = Object.fromEntries(Object.entries(parsed.fields).map(([key, value]) => [key, firstValue(value)]));
-      const audioFile = firstValue(parsed.files.audio);
-      audioPath = audioFile?.filepath || null;
-      body.audioSize = audioFile?.size || 0;
     } else {
       body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     }
 
     const options = normalizeOptions(body);
-    enforceServerlessLimits({ options, audioFile: { size: Number(body.audioSize || 0) } });
+    enforceServerlessLimits({ options });
     const jobId = crypto.randomUUID();
     const workDir = path.join(os.tmpdir(), `faithcut-${jobId}`);
     await fs.mkdir(workDir, { recursive: true });
@@ -93,7 +85,6 @@ export default async function handler(req, res) {
     const outputPath = path.join(workDir, "faithcut.mp4");
     const renderResult = await renderVideo({
       images,
-      audioPath,
       options,
       workDir,
       outputPath,
