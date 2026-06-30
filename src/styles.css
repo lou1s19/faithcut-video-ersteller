@@ -178,6 +178,12 @@ input {
   font-weight: 700;
 }
 
+.field-hint {
+  color: #697584;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .field input {
   background: #f8fafc;
   border: 1px solid #d6dee8;
@@ -191,6 +197,44 @@ input {
 .field input:focus {
   border-color: #b48a2c;
   box-shadow: 0 0 0 3px rgba(180, 138, 44, 0.16);
+}
+
+.field input:disabled {
+  color: #5d6875;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.auto-toggle {
+  align-items: flex-start;
+  background: #f8fafc;
+  border: 1px solid #d6dee8;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 11px;
+}
+
+.auto-toggle input {
+  accent-color: #b48a2c;
+  margin-top: 3px;
+}
+
+.auto-toggle span {
+  color: #202833;
+  display: grid;
+  font-size: 14px;
+  font-weight: 800;
+  gap: 3px;
+}
+
+.auto-toggle small {
+  color: #697584;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .preset-row {

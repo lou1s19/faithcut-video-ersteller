@@ -7,6 +7,7 @@ const sourceOptions = [
   { id: "drive", label: "Google Drive", help: "Oeffentlichen Drive-Ordner verwenden." }
 ];
 const defaultDriveFolderUrl = "https://drive.google.com/drive/folders/1cEXf5gvFecfhSmN_2ScZKoFK7BmqGJpv?usp=sharing";
+const autoImageLimit = 9;
 
 function friendlyError(error, fallback) {
   const message = error?.message || fallback;
@@ -38,7 +39,8 @@ function App() {
   const [driveImages, setDriveImages] = useState([]);
   const [driveStatus, setDriveStatus] = useState("idle");
   const [driveError, setDriveError] = useState("");
-  const [count, setCount] = useState(10);
+  const [autoCount, setAutoCount] = useState(true);
+  const [count, setCount] = useState(autoImageLimit);
   const [imageDuration, setImageDuration] = useState(0.3);
   const [repeatCount, setRepeatCount] = useState(10);
   const [preset, setPreset] = useState("nostalgie");
@@ -56,16 +58,22 @@ function App() {
   }, []);
 
   const isDriveMode = sourceMode === "drive";
-  const requestedCount = Math.max(1, Number(count || 1));
+  const manualCount = Math.max(1, Number(count || 1));
+  const detectedImageCount = isDriveMode ? (driveStatus === "loaded" ? driveImages.length : 0) : images.length;
+  const requestedCount = autoCount && detectedImageCount > 0 ? Math.min(detectedImageCount, autoImageLimit) : manualCount;
+  const countPayload = autoCount ? "auto" : count;
+  const autoCountHint = detectedImageCount > 0
+    ? `Auto nutzt ${requestedCount} von ${detectedImageCount} Bildern${detectedImageCount > autoImageLimit ? ` (Vercel-sicher bis ${autoImageLimit})` : ""}.`
+    : "Auto erkennt die Anzahl nach dem Hochladen oder Drive-Laden.";
   const localPreviewImages = useMemo(() => images.slice(0, 8).map((file) => URL.createObjectURL(file)), [images]);
   const drivePreviewImages = useMemo(() => driveImages.slice(0, 8).map((image) => image.thumbnailUrl), [driveImages]);
   const previewImages = isDriveMode ? drivePreviewImages : localPreviewImages;
   const localSourceReady = images.length > 0 || Boolean(folderPath.trim());
-  const localNeedsMoreUploads = !isDriveMode && images.length > 0 && !folderPath.trim() && images.length < requestedCount;
-  const driveSourceReady = Boolean(driveFolderUrl.trim()) && driveStatus === "loaded" && driveImages.length >= requestedCount;
+  const localNeedsMoreUploads = !autoCount && !isDriveMode && images.length > 0 && !folderPath.trim() && images.length < requestedCount;
+  const driveSourceReady = Boolean(driveFolderUrl.trim()) && driveStatus === "loaded" && (autoCount ? driveImages.length > 0 : driveImages.length >= requestedCount);
   const canRender = (isDriveMode ? driveSourceReady : localSourceReady && !localNeedsMoreUploads) && status !== "rendering";
   const needsDriveCheck = isDriveMode && driveFolderUrl.trim() && driveStatus !== "loaded";
-  const driveNeedsMoreImages = isDriveMode && driveStatus === "loaded" && driveImages.length < requestedCount;
+  const driveNeedsMoreImages = !autoCount && isDriveMode && driveStatus === "loaded" && driveImages.length < requestedCount;
   const estimatedDuration = Math.max(1, requestedCount) * Number(imageDuration || 0) * Math.max(1, Number(repeatCount || 1));
 
   useEffect(() => {
@@ -119,7 +127,7 @@ function App() {
         }
         const formData = new FormData();
         formData.append("driveFolderUrl", driveFolderUrl.trim());
-        formData.append("count", count);
+        formData.append("count", countPayload);
         formData.append("imageDuration", imageDuration);
         formData.append("repeatCount", repeatCount);
         formData.append("preset", preset);
@@ -132,7 +140,7 @@ function App() {
         const formData = new FormData();
         images.forEach((file) => formData.append("images", file));
         formData.append("folderPath", folderPath);
-        formData.append("count", count);
+        formData.append("count", countPayload);
         formData.append("imageDuration", imageDuration);
         formData.append("repeatCount", repeatCount);
         formData.append("preset", preset);
@@ -242,9 +250,11 @@ function App() {
                 {driveStatus === "loading" ? "Lade Drive-Bilder..." : "Drive-Bilder laden"}
               </button>
               {driveStatus === "loaded" && (
-                <p className={`drive-status ${driveImages.length < requestedCount ? "warn" : "ok"}`}>
+                <p className={`drive-status ${driveImages.length === 0 || driveNeedsMoreImages ? "warn" : "ok"}`}>
                   {driveImages.length} Drive-Bilder gefunden
-                  {driveImages.length < requestedCount ? ` · mindestens ${requestedCount} benoetigt` : ""}
+                  {driveImages.length === 0 ? " · keine nutzbaren Bilder" : ""}
+                  {driveNeedsMoreImages ? ` · mindestens ${requestedCount} benoetigt` : ""}
+                  {autoCount && driveImages.length > 0 ? ` · Auto nutzt ${requestedCount}` : ""}
                 </p>
               )}
               {driveError && <p className="drive-status error">{driveError}</p>}
@@ -252,9 +262,32 @@ function App() {
           )}
 
           <h2>Video-Look</h2>
+          <label className="auto-toggle">
+            <input
+              type="checkbox"
+              checked={autoCount}
+              onChange={(event) => {
+                setAutoCount(event.target.checked);
+                setResult(null);
+                setError("");
+              }}
+            />
+            <span>
+              Bildanzahl automatisch
+              <small>nimmt vorhandene Bilder, auf Vercel maximal {autoImageLimit}</small>
+            </span>
+          </label>
           <label className="field">
-            <span>Zufaellige Bilder</span>
-            <input type="number" min="1" max="80" value={count} onChange={(event) => setCount(event.target.value)} />
+            <span>{autoCount ? "Bilder (auto)" : "Zufaellige Bilder"}</span>
+            <input
+              type="number"
+              min="1"
+              max="80"
+              value={autoCount ? requestedCount : count}
+              disabled={autoCount}
+              onChange={(event) => setCount(event.target.value)}
+            />
+            <small className="field-hint">{autoCount ? autoCountHint : "Manuelle Anzahl. Auf Vercel sind mehr als 9 Bilder riskant."}</small>
           </label>
           <label className="field">
             <span>Sekunden pro Bild</span>

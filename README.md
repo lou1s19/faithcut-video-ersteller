@@ -7,7 +7,7 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern als wiederholbar
 - Zwischen `Lokal hochladen` und `Google Drive` als Bildquelle waehlen
 - Viele Bilder im Browser hochladen oder lokal beim Entwicklungsstart einen Server-Ordner angeben
 - Einen oeffentlichen Google-Drive-Ordner als Bildquelle nutzen
-- Zufaellig z.B. 10 Bilder auswaehlen
+- Bildanzahl automatisch erkennen und Vercel-sicher auf 9 Bilder begrenzen
 - Einstellen, wie lange jedes Foto sichtbar ist
 - Einstellen, wie oft sich die Bildfolge wiederholt
 - Schnelle Bildwechsel einstellen
@@ -41,10 +41,10 @@ Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Ser
 Der Drive-Workflow nimmt nur Bilder. Die Videolaenge ergibt sich aus:
 
 ```text
-Zufaellige Bilder x Sekunden pro Bild x Wiederholungen
+Genutzte Bilder x Sekunden pro Bild x Wiederholungen
 ```
 
-Beispiel: `10` Bilder x `0.3`s x `10` Wiederholungen = `30`s Video.
+Beispiel: `9` Bilder x `0.3`s x `10` Wiederholungen = `27`s Video.
 
 Hinweis fuer Vercel: Lange Videos koennen wegen Serverless-Response-Limits zu gross werden. In dem Fall zeigt die App einen Fehler an. Fuer lange 1-2-Minuten-Videos ist spaeter ein Storage-Export wie Vercel Blob oder Cloudflare R2 besser.
 
@@ -80,7 +80,7 @@ Environment Variable:
 GOOGLE_DRIVE_API_KEY=dein_key
 ```
 
-Wichtig: Auf Vercel funktionieren Google Drive und lokale Bild-Uploads nur fuer kurze Render. Die Serverless Function bricht sonst mit `FUNCTION_INVOCATION_TIMEOUT` ab. Die App begrenzt Vercel-Render deshalb auf maximal 12 Bilder und ca. 60 Sekunden Zielvideo. Fuer laengere Foto-Loops ist lokales Rendern mit `npm run dev` stabiler.
+Wichtig: Auf Vercel funktionieren Google Drive und lokale Bild-Uploads nur fuer kurze Render. Die Serverless Function bricht sonst mit `FUNCTION_INVOCATION_TIMEOUT` ab oder das MP4 landet ueber dem ca. 4,5-MB-Limit. Die App nutzt deshalb standardmaessig `Auto`: vorhandene Bilder werden erkannt, aber Vercel-sicher auf maximal 9 Bilder begrenzt. Fuer laengere Foto-Loops ist lokales Rendern mit `npm run dev` stabiler.
 
 Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deinem Rechner mit `npm run dev` startest, weil Vercel keinen Zugriff auf deine lokalen Ordner hat.
 
@@ -88,9 +88,9 @@ Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deine
 
 Fuer schnelle christliche Shorts:
 
-- Zufaellige Bilder: `10`
+- Bildanzahl: `Auto` (nimmt bis zu `9` Bilder)
 - Sekunden pro Bild: `0.3`
-- Wiederholungen: `10` fuer ca. 30 Sekunden, `20` fuer ca. 1 Minute
+- Wiederholungen: `10` (mit 9 Bildern ca. 27 Sekunden)
 - Preset: `nostalgie`
 - Seed: z.B. `psalm23`, wenn du dieselbe Auswahl reproduzieren willst
 

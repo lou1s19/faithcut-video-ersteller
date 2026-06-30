@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import multer from "multer";
 import { downloadDriveFile, listDriveImages, serializeDriveImage } from "./drive.mjs";
-import { ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample, validateImage } from "./render-core.mjs";
+import { defaultAutoImageLimit, ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample, validateImage } from "./render-core.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -51,11 +51,11 @@ app.get("/api/health", async (_req, res) => {
 
 app.post("/api/render", upload.fields([{ name: "images" }, { name: "audio", maxCount: 1 }]), async (req, res) => {
   try {
-    const options = normalizeOptions(req.body);
     const uploadedImages = req.files?.images?.map((file) => file.path) || [];
     const folderPath = String(req.body.folderPath || "").trim();
     const folderImages = folderPath ? await findImages(folderPath) : [];
     const images = [...uploadedImages, ...folderImages];
+    const options = normalizeOptions(req.body, { imageCount: images.length, maxAutoCount: defaultAutoImageLimit });
     const audioPath = req.files?.audio?.[0]?.path;
     const jobId = req.jobId || crypto.randomUUID();
     const workDir = path.join(uploadDir, jobId);
@@ -72,12 +72,12 @@ app.post("/api/render", upload.fields([{ name: "images" }, { name: "audio", maxC
 app.post("/api/render-drive", upload.fields([{ name: "audio", maxCount: 1 }]), async (req, res) => {
   try {
     const apiKey = process.env.GOOGLE_DRIVE_API_KEY;
-    const options = normalizeOptions(req.body);
     const jobId = crypto.randomUUID();
     const workDir = path.join(uploadDir, jobId);
     await fs.mkdir(workDir, { recursive: true });
 
     const driveImages = await listDriveImages({ folderUrl: req.body.driveFolderUrl, apiKey });
+    const options = normalizeOptions(req.body, { imageCount: driveImages.length, maxAutoCount: defaultAutoImageLimit });
     if (driveImages.length < options.count) {
       throw new Error(`Nur ${driveImages.length} Drive-Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
     }

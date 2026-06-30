@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import formidable from "formidable";
 import { downloadDriveFile, listDriveImages } from "../server/drive.mjs";
-import { normalizeOptions, renderVideo, sample } from "../server/render-core.mjs";
+import { defaultAutoImageLimit, normalizeOptions, renderVideo, sample } from "../server/render-core.mjs";
 
 const serverlessRenderMs = 45_000;
-const maxServerlessImages = 12;
+const maxServerlessImages = defaultAutoImageLimit;
 const maxServerlessDuration = 60;
 
 export const config = {
@@ -37,7 +37,7 @@ function parseForm(req) {
 
 function enforceServerlessLimits({ options }) {
   if (options.count > maxServerlessImages) {
-    throw new Error(`Auf Vercel sind maximal ${maxServerlessImages} Bilder pro Render empfohlen. Reduziere "Zufaellige Bilder" oder rendere lokal mit npm run dev.`);
+    throw new Error(`Auf Vercel sind maximal ${maxServerlessImages} Bilder pro Render vorgesehen. Nutze Auto oder rendere lokal mit npm run dev.`);
   }
 }
 
@@ -59,13 +59,13 @@ export default async function handler(req, res) {
       body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     }
 
-    const options = normalizeOptions(body);
-    enforceServerlessLimits({ options });
     const jobId = crypto.randomUUID();
     const workDir = path.join(os.tmpdir(), `faithcut-${jobId}`);
     await fs.mkdir(workDir, { recursive: true });
 
     const driveImages = await listDriveImages({ folderUrl: body.driveFolderUrl, apiKey });
+    const options = normalizeOptions(body, { imageCount: driveImages.length, maxAutoCount: maxServerlessImages });
+    enforceServerlessLimits({ options });
     if (driveImages.length < options.count) {
       throw new Error(`Nur ${driveImages.length} Drive-Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
     }
@@ -94,7 +94,7 @@ export default async function handler(req, res) {
     });
     const buffer = await fs.readFile(outputPath);
     if (buffer.length > 4_300_000) {
-      throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Bilderanzahl oder Sekunden pro Bild.");
+      throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Sekunden pro Bild oder Wiederholungen.");
     }
 
     res.setHeader("Content-Type", "video/mp4");

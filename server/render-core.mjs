@@ -6,6 +6,7 @@ import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 
 export const imageExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"]);
+export const defaultAutoImageLimit = 9;
 
 export const filterPresets = {
   nostalgie:
@@ -258,14 +259,39 @@ export async function renderVideo({
   };
 }
 
-export function normalizeOptions(body) {
+function positiveInteger(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(1, Math.floor(parsed));
+}
+
+function positiveNumber(value, fallback, minimum = 0) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(minimum, parsed);
+}
+
+function availableImageCount(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.floor(parsed));
+}
+
+export function normalizeOptions(body, { imageCount = 0, maxAutoCount = defaultAutoImageLimit } = {}) {
+  const isAutoCount = String(body.count || "").trim().toLowerCase() === "auto";
+  const autoLimit = positiveInteger(maxAutoCount, defaultAutoImageLimit);
+  const detectedCount = availableImageCount(imageCount);
+  const autoCount = detectedCount > 0 ? Math.min(detectedCount, autoLimit) : autoLimit;
+
   return {
-    count: Math.max(1, Number(body.count || 10)),
-    imageDuration: Math.max(0.05, Number(body.imageDuration || 0.3)),
-    repeatCount: Math.max(1, Number(body.repeatCount || 10)),
-    length: Math.max(1, Number(body.length || 12)),
-    audioDelay: Math.max(0, Number(body.audioDelay ?? 1)),
-    tailPadding: Math.max(0, Number(body.tailPadding ?? 1)),
+    count: isAutoCount ? autoCount : positiveInteger(body.count, defaultAutoImageLimit),
+    imageDuration: positiveNumber(body.imageDuration, 0.3, 0.05),
+    repeatCount: positiveInteger(body.repeatCount, 10),
+    length: positiveNumber(body.length, 12, 1),
+    audioDelay: positiveNumber(body.audioDelay, 1, 0),
+    tailPadding: positiveNumber(body.tailPadding, 1, 0),
     preset: filterPresets[body.preset] ? body.preset : "nostalgie",
     seed: body.seed || ""
   };

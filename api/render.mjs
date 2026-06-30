@@ -3,10 +3,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import formidable from "formidable";
-import { normalizeOptions, renderVideo } from "../server/render-core.mjs";
+import { defaultAutoImageLimit, normalizeOptions, renderVideo } from "../server/render-core.mjs";
 
 const serverlessRenderMs = 45_000;
-const maxServerlessImages = 12;
+const maxServerlessImages = defaultAutoImageLimit;
+const maxServerlessUploads = 40;
 const maxServerlessDuration = 60;
 
 export const config = {
@@ -42,10 +43,10 @@ function parseForm(req) {
 
 function enforceServerlessLimits({ options, images }) {
   if (options.count > maxServerlessImages) {
-    throw new Error(`Auf Vercel sind maximal ${maxServerlessImages} Bilder pro Render empfohlen. Reduziere "Zufaellige Bilder" oder rendere lokal mit npm run dev.`);
+    throw new Error(`Auf Vercel sind maximal ${maxServerlessImages} Bilder pro Render vorgesehen. Nutze Auto oder rendere lokal mit npm run dev.`);
   }
-  if (images.length > maxServerlessImages) {
-    throw new Error(`Bitte lade auf Vercel hoechstens ${maxServerlessImages} Bilder pro Render hoch. Fuer groessere Projekte ist lokales Rendern stabiler.`);
+  if (images.length > maxServerlessUploads) {
+    throw new Error(`Bitte lade auf Vercel hoechstens ${maxServerlessUploads} Bilder auf einmal hoch oder nutze Google Drive. Fuer groessere Projekte ist lokales Rendern stabiler.`);
   }
 }
 
@@ -63,8 +64,8 @@ export default async function handler(req, res) {
       throw new Error("Lokale Ordnerpfade funktionieren nur beim lokalen Start mit npm run dev. Auf Vercel bitte Bilder hochladen oder Google Drive nutzen.");
     }
 
-    const options = normalizeOptions(body);
     const images = values(parsed.files.images).map((file) => file.filepath).filter(Boolean);
+    const options = normalizeOptions(body, { imageCount: images.length, maxAutoCount: maxServerlessImages });
     enforceServerlessLimits({ options, images });
     const jobId = crypto.randomUUID();
     const workDir = path.join(os.tmpdir(), `faithcut-${jobId}`);
@@ -81,7 +82,7 @@ export default async function handler(req, res) {
     });
     const buffer = await fs.readFile(outputPath);
     if (buffer.length > 4_300_000) {
-      throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Bilderanzahl oder Sekunden pro Bild.");
+      throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Sekunden pro Bild oder Wiederholungen.");
     }
 
     res.setHeader("Content-Type", "video/mp4");
