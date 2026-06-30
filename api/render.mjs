@@ -7,7 +7,7 @@ import { normalizeOptions, renderVideo } from "../server/render-core.mjs";
 
 const serverlessRenderMs = 45_000;
 const maxServerlessImages = 12;
-const maxServerlessDuration = 20;
+const maxServerlessDuration = 60;
 
 export const config = {
   api: {

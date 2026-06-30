@@ -261,8 +261,8 @@ export async function renderVideo({
 export function normalizeOptions(body) {
   return {
     count: Math.max(1, Number(body.count || 10)),
-    imageDuration: Math.max(0.05, Number(body.imageDuration || 0.18)),
-    repeatCount: Math.max(1, Number(body.repeatCount || 1)),
+    imageDuration: Math.max(0.05, Number(body.imageDuration || 0.3)),
+    repeatCount: Math.max(1, Number(body.repeatCount || 10)),
     length: Math.max(1, Number(body.length || 12)),
     audioDelay: Math.max(0, Number(body.audioDelay ?? 1)),
     tailPadding: Math.max(0, Number(body.tailPadding ?? 1)),

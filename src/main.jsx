@@ -40,7 +40,7 @@ function App() {
   const [driveError, setDriveError] = useState("");
   const [count, setCount] = useState(10);
   const [imageDuration, setImageDuration] = useState(0.3);
-  const [repeatCount, setRepeatCount] = useState(3);
+  const [repeatCount, setRepeatCount] = useState(10);
   const [preset, setPreset] = useState("nostalgie");
   const [seed, setSeed] = useState("");
   const [status, setStatus] = useState("idle");
