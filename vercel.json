@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/render.mjs": {
+      "maxDuration": 60
+    },
     "api/render-drive.mjs": {
       "maxDuration": 60
     }

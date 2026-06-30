@@ -88,6 +88,48 @@ input {
   margin: 0 0 14px;
 }
 
+.source-toggle {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 14px;
+}
+
+.source-toggle button {
+  background: #f8fafc;
+  border: 1px solid #d6dee8;
+  border-radius: 8px;
+  color: #46515f;
+  cursor: pointer;
+  display: grid;
+  gap: 4px;
+  min-height: 78px;
+  padding: 12px;
+  text-align: left;
+}
+
+.source-toggle button span {
+  color: #202833;
+  font-weight: 850;
+}
+
+.source-toggle button small,
+.source-note {
+  color: #697584;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.source-toggle .selected {
+  background: #eff4fa;
+  border-color: #2f4157;
+  box-shadow: 0 0 0 3px rgba(47, 65, 87, 0.12);
+}
+
+.source-note {
+  margin: -2px 0 14px;
+}
+
 .dropzone {
   align-items: center;
   background: linear-gradient(180deg, #fbfcfd, #eef3f8);
@@ -343,6 +385,10 @@ input {
   }
 
   .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .source-toggle {
     grid-template-columns: 1fr;
   }
 

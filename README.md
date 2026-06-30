@@ -4,7 +4,8 @@ Web-Projekt fuer christliche 16:9-Kurzvideos aus vielen Bildern und optionaler A
 
 ## Was die App kann
 
-- Viele Bilder im Browser hochladen oder einen lokalen Server-Ordner angeben
+- Zwischen `Lokal hochladen` und `Google Drive` als Bildquelle waehlen
+- Viele Bilder im Browser hochladen oder lokal beim Entwicklungsstart einen Server-Ordner angeben
 - Einen oeffentlichen Google-Drive-Ordner als Bildquelle nutzen
 - Optional Audio hochladen. Der Ton startet nach 1 Sekunde, und am Ende bleibt 1 Sekunde Pause.
 - Zufaellig z.B. 10 Bilder auswaehlen
@@ -32,9 +33,10 @@ Fuer Vercel ist Google Drive der empfohlene Workflow, weil grosse Uploads zu Ser
 
 1. Erstelle in Google Drive einen Ordner mit deinen Bildern.
 2. Teile den Ordner so, dass jeder mit Link ihn ansehen kann.
-3. Kopiere den Ordner-Link in der App in `Google-Drive-Bilderordner`.
-4. Klicke in der App auf `Drive-Bilder laden`.
-5. Exportiere erst, wenn die App anzeigt, wie viele Bilder gefunden wurden.
+3. Waehle in der App `Google Drive`.
+4. Kopiere den Ordner-Link in `Google-Drive-Bilderordner`.
+5. Klicke auf `Drive-Bilder laden`.
+6. Exportiere erst, wenn die App anzeigt, wie viele Bilder gefunden wurden.
 
 Audio aus Google Drive wird nicht genutzt. Der Drive-Workflow nimmt nur Bilder, aber du kannst eine lokale Audio-Datei in der App hochladen.
 
@@ -82,7 +84,7 @@ Environment Variable:
 GOOGLE_DRIVE_API_KEY=dein_key
 ```
 
-Wichtig: Die Vercel-Route rendert direkt aus Google Drive. Lokale Uploads und lokale Ordnerpfade sind fuer lokale Nutzung gedacht.
+Wichtig: Auf Vercel funktionieren Google Drive und lokale Bild-Uploads fuer kleinere Dateien. Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deinem Rechner mit `npm run dev` startest, weil Vercel keinen Zugriff auf deine lokalen Ordner hat.
 
 ## Empfohlene Werte
 
@@ -94,6 +96,8 @@ Fuer schnelle christliche Shorts:
 - Seed: z.B. `psalm23`, wenn du dieselbe Auswahl reproduzieren willst
 
 ## Lokale Uploads
+
+Waehle in der App `Lokal hochladen`, lade deine Bilder direkt hoch und klicke danach auf `Video erstellen`.
 
 ```bash
 brew install ffmpeg

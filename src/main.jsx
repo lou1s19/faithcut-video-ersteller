@@ -2,14 +2,34 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
-const defaultDriveFolderUrl = "https://drive.google.com/drive/folders/1cEXf5gvFecfhSmN_2ScZKoFK7BmqGJpv?usp=sharing";
+const sourceOptions = [
+  { id: "local", label: "Lokal hochladen", help: "Bilder direkt vom Rechner auswaehlen." },
+  { id: "drive", label: "Google Drive", help: "Oeffentlichen Drive-Ordner verwenden." }
+];
 const audioAccept = ".mp3,.wav,.m4a,.aac,.ogg,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg";
 
+function friendlyError(error, fallback) {
+  const message = error?.message || fallback;
+  if (/string did not match|expected pattern/i.test(message)) {
+    return "Der Link oder die Datei passt nicht zum erwarteten Format. Bitte pruefe die Auswahl und versuche es erneut.";
+  }
+  return message;
+}
+
+async function readJsonResponse(response, fallback) {
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) return response.json();
+  const text = await response.text();
+  if (!response.ok) throw new Error(text || fallback);
+  return {};
+}
+
 function App() {
+  const [sourceMode, setSourceMode] = useState("local");
   const [images, setImages] = useState([]);
   const [audio, setAudio] = useState(null);
   const [folderPath, setFolderPath] = useState("");
-  const [driveFolderUrl, setDriveFolderUrl] = useState(defaultDriveFolderUrl);
+  const [driveFolderUrl, setDriveFolderUrl] = useState("");
   const [driveImages, setDriveImages] = useState([]);
   const [driveStatus, setDriveStatus] = useState("idle");
   const [driveError, setDriveError] = useState("");
@@ -29,11 +49,29 @@ function App() {
       .catch(() => setFfmpegReady(false));
   }, []);
 
+  const isDriveMode = sourceMode === "drive";
+  const requestedCount = Math.max(1, Number(count || 1));
   const localPreviewImages = useMemo(() => images.slice(0, 8).map((file) => URL.createObjectURL(file)), [images]);
   const drivePreviewImages = useMemo(() => driveImages.slice(0, 8).map((image) => image.thumbnailUrl), [driveImages]);
-  const previewImages = localPreviewImages.length ? localPreviewImages : drivePreviewImages;
-  const canRender = (images.length > 0 || folderPath.trim() || driveFolderUrl.trim()) && status !== "rendering";
-  const needsDriveCheck = driveFolderUrl.trim() && driveImages.length === 0;
+  const previewImages = isDriveMode ? drivePreviewImages : localPreviewImages;
+  const localSourceReady = images.length > 0 || Boolean(folderPath.trim());
+  const localNeedsMoreUploads = !isDriveMode && images.length > 0 && !folderPath.trim() && images.length < requestedCount;
+  const driveSourceReady = Boolean(driveFolderUrl.trim()) && driveStatus === "loaded" && driveImages.length >= requestedCount;
+  const canRender = (isDriveMode ? driveSourceReady : localSourceReady && !localNeedsMoreUploads) && status !== "rendering";
+  const needsDriveCheck = isDriveMode && driveFolderUrl.trim() && driveStatus !== "loaded";
+  const driveNeedsMoreImages = isDriveMode && driveStatus === "loaded" && driveImages.length < requestedCount;
+
+  useEffect(() => {
+    return () => {
+      localPreviewImages.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [localPreviewImages]);
+
+  function chooseSourceMode(mode) {
+    setSourceMode(mode);
+    setResult(null);
+    setError("");
+  }
 
   async function loadDriveImages() {
     setDriveStatus("loading");
@@ -45,14 +83,14 @@ function App() {
       const response = await fetch("/api/drive-images", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ driveFolderUrl })
+        body: JSON.stringify({ driveFolderUrl: driveFolderUrl.trim() })
       });
-      const data = await response.json();
+      const data = await readJsonResponse(response, "Drive-Bilder konnten nicht geladen werden.");
       if (!response.ok) throw new Error(data.error || "Drive-Bilder konnten nicht geladen werden.");
       setDriveImages(data.images || []);
       setDriveStatus("loaded");
     } catch (err) {
-      setDriveError(err.message);
+      setDriveError(friendlyError(err, "Drive-Bilder konnten nicht geladen werden."));
       setDriveStatus("error");
     }
   }
@@ -65,9 +103,15 @@ function App() {
 
     try {
       let response;
-      if (driveFolderUrl.trim()) {
+      if (isDriveMode) {
+        if (!driveFolderUrl.trim()) {
+          throw new Error("Bitte fuege zuerst einen Google-Drive-Ordnerlink ein.");
+        }
+        if (driveStatus !== "loaded" || driveImages.length < requestedCount) {
+          throw new Error("Bitte lade zuerst die Drive-Bilder und stelle sicher, dass genug Bilder gefunden wurden.");
+        }
         const formData = new FormData();
-        formData.append("driveFolderUrl", driveFolderUrl);
+        formData.append("driveFolderUrl", driveFolderUrl.trim());
         formData.append("count", count);
         formData.append("imageDuration", imageDuration);
         formData.append("audioDelay", "1");
@@ -107,12 +151,12 @@ function App() {
         return;
       }
 
-      const data = await response.json();
+      const data = await readJsonResponse(response, "Rendern fehlgeschlagen.");
       if (!response.ok) throw new Error(data.error || "Rendern fehlgeschlagen.");
       setResult(data);
       setStatus("done");
     } catch (err) {
-      setError(err.message);
+      setError(friendlyError(err, "Rendern fehlgeschlagen."));
       setStatus("error");
     }
   }
@@ -132,49 +176,77 @@ function App() {
       <form className="workspace" onSubmit={renderVideo}>
         <section className="panel settings-panel">
           <h2>Quellen</h2>
-          <label className="dropzone">
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(event) => setImages(Array.from(event.target.files || []))}
-            />
-            <span>Bilder hochladen</span>
-            <small>{images.length ? `${images.length} Bilder ausgewaehlt` : "JPG, PNG, WEBP oder TIFF"}</small>
-          </label>
+          <div className="source-toggle" role="radiogroup" aria-label="Bildquelle">
+            {sourceOptions.map((option) => (
+              <button
+                type="button"
+                className={sourceMode === option.id ? "selected" : ""}
+                onClick={() => chooseSourceMode(option.id)}
+                aria-pressed={sourceMode === option.id}
+                key={option.id}
+              >
+                <span>{option.label}</span>
+                <small>{option.help}</small>
+              </button>
+            ))}
+          </div>
 
-          <label className="field">
-            <span>Google-Drive-Bilderordner</span>
-            <input
-              value={driveFolderUrl}
-              onChange={(event) => {
-                setDriveFolderUrl(event.target.value);
-                setDriveImages([]);
-                setDriveStatus("idle");
-                setDriveError("");
-              }}
-              placeholder="https://drive.google.com/drive/folders/..."
-            />
-          </label>
-          <button className="secondary-button" type="button" onClick={loadDriveImages} disabled={!driveFolderUrl.trim() || driveStatus === "loading"}>
-            {driveStatus === "loading" ? "Lade Drive-Bilder..." : "Drive-Bilder laden"}
-          </button>
-          {driveStatus === "loaded" && (
-            <p className={`drive-status ${driveImages.length < Number(count) ? "warn" : "ok"}`}>
-              {driveImages.length} Drive-Bilder gefunden
-              {driveImages.length < Number(count) ? ` · mindestens ${count} benoetigt` : ""}
-            </p>
+          {!isDriveMode && (
+            <>
+              <label className="dropzone">
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(event) => {
+                    setImages(Array.from(event.target.files || []));
+                    setResult(null);
+                    setError("");
+                  }}
+                />
+                <span>Bilder hochladen</span>
+                <small>{images.length ? `${images.length} Bilder ausgewaehlt` : "JPG, PNG, WEBP oder TIFF"}</small>
+              </label>
+
+              <label className="field">
+                <span>Lokaler Server-Ordner (optional)</span>
+                <input
+                  value={folderPath}
+                  onChange={(event) => setFolderPath(event.target.value)}
+                  placeholder="Optionaler Ordnerpfad"
+                />
+              </label>
+              <p className="source-note">Fuer einfache lokale Nutzung reicht Bilder hochladen. Ein Ordnerpfad funktioniert nur beim lokalen Start mit npm run dev.</p>
+            </>
           )}
-          {driveError && <p className="drive-status error">{driveError}</p>}
 
-          <label className="field">
-            <span>Oder lokaler Server-Ordner</span>
-            <input
-              value={folderPath}
-              onChange={(event) => setFolderPath(event.target.value)}
-              placeholder="/Users/louis/Pictures/christliche-bilder"
-            />
-          </label>
+          {isDriveMode && (
+            <>
+              <label className="field">
+                <span>Google-Drive-Bilderordner</span>
+                <input
+                  value={driveFolderUrl}
+                  onChange={(event) => {
+                    setDriveFolderUrl(event.target.value);
+                    setDriveImages([]);
+                    setDriveStatus("idle");
+                    setDriveError("");
+                  }}
+                  placeholder="Drive-Ordnerlink einfuegen"
+                />
+              </label>
+              <button className="secondary-button" type="button" onClick={loadDriveImages} disabled={!driveFolderUrl.trim() || driveStatus === "loading"}>
+                {driveStatus === "loading" ? "Lade Drive-Bilder..." : "Drive-Bilder laden"}
+              </button>
+              {driveStatus === "loaded" && (
+                <p className={`drive-status ${driveImages.length < requestedCount ? "warn" : "ok"}`}>
+                  {driveImages.length} Drive-Bilder gefunden
+                  {driveImages.length < requestedCount ? ` · mindestens ${requestedCount} benoetigt` : ""}
+                </p>
+              )}
+              {driveError && <p className="drive-status error">{driveError}</p>}
+            </>
+          )}
 
           <label className="dropzone compact">
             <input type="file" accept={audioAccept} onChange={(event) => setAudio(event.target.files?.[0] || null)} />
@@ -229,7 +301,11 @@ function App() {
             Die Bildfolge wiederholt sich bis zur Audio-Laenge.
             Ohne Audio laeuft jedes ausgewaehlte Bild genau einmal.
           </p>
+          {!isDriveMode && localNeedsMoreUploads && (
+            <p className="message warn">Du hast {images.length} Bilder hochgeladen, aber {requestedCount} ausgewaehlt. Lade mehr Bilder hoch oder senke die Anzahl.</p>
+          )}
           {needsDriveCheck && <p className="message warn">Pruefe zuerst mit `Drive-Bilder laden`, ob der Ordner gelesen werden kann.</p>}
+          {driveNeedsMoreImages && <p className="message warn">Der Drive-Ordner enthaelt weniger Bilder als aktuell angefordert.</p>}
           <button className="render-button" disabled={!canRender} type="submit">
             {status === "rendering" ? "Rendere Video..." : "Video erstellen"}
           </button>
