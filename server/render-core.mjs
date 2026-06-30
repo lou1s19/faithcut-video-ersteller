@@ -322,8 +322,8 @@ export function normalizeOptions(body, { imageCount = 0, maxAutoCount = defaultA
 
   return {
     count: isAutoCount ? autoCount : positiveInteger(body.count, defaultAutoImageLimit),
-    imageDuration: positiveNumber(body.imageDuration, 0.3, 0.05),
-    repeatCount: positiveInteger(body.repeatCount, 10),
+    imageDuration: positiveNumber(body.imageDuration, 0.2, 0.05),
+    repeatCount: positiveInteger(body.repeatCount, 20),
     length: positiveNumber(body.length, 12, 1),
     audioDelay: positiveNumber(body.audioDelay, 1, 0),
     tailPadding: positiveNumber(body.tailPadding, 1, 0),

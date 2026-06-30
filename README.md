@@ -44,7 +44,7 @@ Der Drive-Workflow nimmt nur Bilder. Die Videolaenge ergibt sich aus:
 Genutzte Bilder x Sekunden pro Bild x Wiederholungen
 ```
 
-Beispiel: `9` Bilder x `0.3`s x `10` Wiederholungen = `27`s Video.
+Beispiel: `9` Bilder x `0.2`s x `20` Wiederholungen = `36`s Video.
 
 Hinweis fuer Vercel: Lange Videos koennen wegen Serverless-Response-Limits zu gross werden. In dem Fall zeigt die App einen Fehler an. Fuer lange 1-2-Minuten-Videos ist spaeter ein Storage-Export wie Vercel Blob oder Cloudflare R2 besser.
 
@@ -89,8 +89,8 @@ Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deine
 Fuer schnelle christliche Shorts:
 
 - Bildanzahl: `Auto` (nimmt bis zu `9` Bilder)
-- Sekunden pro Bild: `0.3`
-- Wiederholungen: `10` (mit 9 Bildern ca. 27 Sekunden)
+- Sekunden pro Bild: `0.2`
+- Wiederholungen: `20` (mit 9 Bildern ca. 36 Sekunden)
 - Preset: `nostalgie`
 - Seed: z.B. `psalm23`, wenn du dieselbe Auswahl reproduzieren willst
 
