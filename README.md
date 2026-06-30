@@ -89,7 +89,7 @@ Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deine
 Fuer schnelle christliche Shorts:
 
 - Zufaellige Bilder: `10`
-- Sekunden pro Bild: `0.35` bis `0.8`
+- Sekunden pro Bild: `0.3`
 - Wiederholungen: `2` bis `4`
 - Preset: `nostalgie`
 - Seed: z.B. `psalm23`, wenn du dieselbe Auswahl reproduzieren willst

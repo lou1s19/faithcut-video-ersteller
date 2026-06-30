@@ -6,6 +6,7 @@ const sourceOptions = [
   { id: "local", label: "Lokal hochladen", help: "Bilder direkt vom Rechner auswaehlen." },
   { id: "drive", label: "Google Drive", help: "Oeffentlichen Drive-Ordner verwenden." }
 ];
+const defaultDriveFolderUrl = "https://drive.google.com/drive/folders/1cEXf5gvFecfhSmN_2ScZKoFK7BmqGJpv?usp=sharing";
 
 function friendlyError(error, fallback) {
   const message = error?.message || fallback;
@@ -33,12 +34,12 @@ function App() {
   const [sourceMode, setSourceMode] = useState("local");
   const [images, setImages] = useState([]);
   const [folderPath, setFolderPath] = useState("");
-  const [driveFolderUrl, setDriveFolderUrl] = useState("");
+  const [driveFolderUrl, setDriveFolderUrl] = useState(defaultDriveFolderUrl);
   const [driveImages, setDriveImages] = useState([]);
   const [driveStatus, setDriveStatus] = useState("idle");
   const [driveError, setDriveError] = useState("");
   const [count, setCount] = useState(10);
-  const [imageDuration, setImageDuration] = useState(0.5);
+  const [imageDuration, setImageDuration] = useState(0.3);
   const [repeatCount, setRepeatCount] = useState(3);
   const [preset, setPreset] = useState("nostalgie");
   const [seed, setSeed] = useState("");
