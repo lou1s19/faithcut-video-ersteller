@@ -82,7 +82,7 @@ export function ffprobeDuration(audioPath, { timeoutMs } = {}) {
   });
 }
 
-export async function validateVideo(videoPath) {
+export async function validateVideo(videoPath, { timeoutMs } = {}) {
   await run(ffprobePath, [
     "-v",
     "error",
@@ -93,10 +93,10 @@ export async function validateVideo(videoPath) {
     "-of",
     "json",
     videoPath
-  ]);
+  ], { timeoutMs });
 }
 
-export async function validateImage(imagePath) {
+export async function validateImage(imagePath, { timeoutMs } = {}) {
   await run(ffprobePath, [
     "-v",
     "error",
@@ -107,7 +107,7 @@ export async function validateImage(imagePath) {
     "-of",
     "json",
     imagePath
-  ]);
+  ], { timeoutMs });
 }
 
 function timeoutBefore(deadlineMs, reserveMs = 1500) {
@@ -161,7 +161,7 @@ export async function writeConcatFile({ selectedImages, imageDuration, outputPat
   await fs.writeFile(outputPath, `${lines.join("\n")}\n`, "utf8");
 }
 
-export async function normalizeFrameImages({ images, workDir }) {
+export async function normalizeFrameImages({ images, workDir, deadlineMs = null }) {
   const frameDir = path.join(workDir, "frames");
   await fs.mkdir(frameDir, { recursive: true });
 
@@ -179,8 +179,8 @@ export async function normalizeFrameImages({ images, workDir }) {
       "-update",
       "1",
       outputFrame
-    ]);
-    await validateImage(outputFrame);
+    ], { timeoutMs: timeoutBefore(deadlineMs) });
+    await validateImage(outputFrame, { timeoutMs: timeoutBefore(deadlineMs, 500) });
     normalized.push(outputFrame);
   }
 
@@ -206,9 +206,10 @@ export async function renderVideo({
     throw new Error(`Das Video waere ${Math.round(targetDuration)} Sekunden lang. Auf Vercel sind fuer diesen Render maximal ${maxTargetDuration} Sekunden vorgesehen. Reduziere Bilder, Sekunden pro Bild oder Wiederholungen, oder rendere lokal mit npm run dev.`);
   }
   const concatPath = path.join(workDir, "bilder.txt");
+  const normalizedImages = await normalizeFrameImages({ images: selectedImages, workDir, deadlineMs });
 
   await writeConcatFile({
-    selectedImages,
+    selectedImages: normalizedImages,
     imageDuration: options.imageDuration,
     outputPath: concatPath,
     repeatCount: options.repeatCount
