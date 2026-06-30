@@ -19,22 +19,34 @@ export const filterPresets = {
 export const ffmpegPath = process.env.FFMPEG_PATH || ffmpegStatic || "ffmpeg";
 export const ffprobePath = process.env.FFPROBE_PATH || ffprobeStatic.path || "ffprobe";
 
-export function run(command, args) {
+export function run(command, args, { timeoutMs } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args);
     let stderr = "";
+    let timedOut = false;
+    const timer = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, timeoutMs)
+      : null;
     child.stderr.on("data", (chunk) => {
       stderr += chunk.toString();
     });
     child.on("error", reject);
     child.on("close", (code) => {
+      if (timer) clearTimeout(timer);
+      if (timedOut) {
+        reject(new Error("Rendern dauert auf Vercel zu lange. Reduziere Bilderanzahl, Audio-Laenge oder rendere lokal mit npm run dev."));
+        return;
+      }
       if (code === 0) resolve();
       else reject(new Error(stderr || `${command} exited with code ${code}`));
     });
   });
 }
 
-export function ffprobeDuration(audioPath) {
+export function ffprobeDuration(audioPath, { timeoutMs } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(ffprobePath, [
       "-v",
@@ -53,9 +65,18 @@ export function ffprobeDuration(audioPath) {
     child.stderr.on("data", (chunk) => {
       stderr += chunk.toString();
     });
+    let timedOut = false;
+    const timer = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, timeoutMs)
+      : null;
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code !== 0) reject(new Error(stderr || "Audio-Laenge konnte nicht gelesen werden."));
+      if (timer) clearTimeout(timer);
+      if (timedOut) reject(new Error("Audio-Laenge konnte nicht schnell genug gelesen werden. Bitte nutze eine kuerzere Datei oder rendere lokal."));
+      else if (code !== 0) reject(new Error(stderr || "Audio-Laenge konnte nicht gelesen werden."));
       else resolve(Number.parseFloat(stdout.trim()));
     });
   });
@@ -87,6 +108,11 @@ export async function validateImage(imagePath) {
     "json",
     imagePath
   ]);
+}
+
+function timeoutBefore(deadlineMs, reserveMs = 1500) {
+  if (!deadlineMs) return undefined;
+  return Math.max(1000, deadlineMs - Date.now() - reserveMs);
 }
 
 export async function findImages(folder) {
@@ -162,7 +188,16 @@ export async function normalizeFrameImages({ images, workDir }) {
   return normalized;
 }
 
-export async function renderVideo({ images, audioPath, options, workDir, outputPath, imagesAlreadySelected = false }) {
+export async function renderVideo({
+  images,
+  audioPath,
+  options,
+  workDir,
+  outputPath,
+  imagesAlreadySelected = false,
+  deadlineMs = null,
+  maxTargetDuration = Infinity
+}) {
   if (images.length < options.count) {
     throw new Error(`Nur ${images.length} Bilder gefunden. Bitte mindestens ${options.count} Bilder bereitstellen.`);
   }
@@ -171,13 +206,15 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
   const audioDelay = audioPath ? options.audioDelay : 0;
   const tailPadding = audioPath ? options.tailPadding : 0;
   const targetDuration = audioPath
-    ? (await ffprobeDuration(audioPath)) + audioDelay + tailPadding
+    ? (await ffprobeDuration(audioPath, { timeoutMs: timeoutBefore(deadlineMs) })) + audioDelay + tailPadding
     : selectedImages.length * options.imageDuration;
+  if (targetDuration > maxTargetDuration) {
+    throw new Error(`Das Video waere ${Math.round(targetDuration)} Sekunden lang. Auf Vercel sind fuer diesen Render maximal ${maxTargetDuration} Sekunden vorgesehen. Nutze eine kuerzere Audio-Datei oder rendere lokal mit npm run dev.`);
+  }
   const concatPath = path.join(workDir, "bilder.txt");
-  const normalizedImages = await normalizeFrameImages({ images: selectedImages, workDir });
 
   await writeConcatFile({
-    selectedImages: normalizedImages,
+    selectedImages,
     imageDuration: options.imageDuration,
     targetDuration,
     outputPath: concatPath,
@@ -225,8 +262,18 @@ export async function renderVideo({ images, audioPath, options, workDir, outputP
   }
   args.push(outputPath);
 
-  await run(ffmpegPath, args);
-  await validateVideo(outputPath);
+  await run(ffmpegPath, args, { timeoutMs: timeoutBefore(deadlineMs) });
+  await run(ffprobePath, [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=codec_name,width,height",
+    "-of",
+    "json",
+    outputPath
+  ], { timeoutMs: timeoutBefore(deadlineMs, 500) });
   return {
     duration: Number(targetDuration.toFixed(2)),
     selected: selectedImages.map((image) => path.basename(image))

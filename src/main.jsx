@@ -10,6 +10,9 @@ const audioAccept = ".mp3,.wav,.m4a,.aac,.ogg,audio/mpeg,audio/mp3,audio/wav,aud
 
 function friendlyError(error, fallback) {
   const message = error?.message || fallback;
+  if (/FUNCTION_INVOCATION_TIMEOUT|invocation timeout|504|timeout/i.test(message)) {
+    return "Der Render dauert fuer Vercel zu lange. Reduziere Bilderanzahl oder Audio-Laenge, oder rendere lokal mit npm run dev.";
+  }
   if (/string did not match|expected pattern/i.test(message)) {
     return "Der Link oder die Datei passt nicht zum erwarteten Format. Bitte pruefe die Auswahl und versuche es erneut.";
   }
@@ -18,6 +21,9 @@ function friendlyError(error, fallback) {
 
 async function readJsonResponse(response, fallback) {
   const contentType = response.headers.get("content-type") || "";
+  if (response.status === 504) {
+    throw new Error("FUNCTION_INVOCATION_TIMEOUT");
+  }
   if (contentType.includes("application/json")) return response.json();
   const text = await response.text();
   if (!response.ok) throw new Error(text || fallback);

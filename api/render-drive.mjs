@@ -4,7 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import formidable from "formidable";
 import { downloadDriveFile, listDriveImages } from "../server/drive.mjs";
-import { normalizeOptions, renderVideo, sample, validateImage } from "../server/render-core.mjs";
+import { normalizeOptions, renderVideo, sample } from "../server/render-core.mjs";
+
+const serverlessRenderMs = 45_000;
+const maxServerlessImages = 12;
+const maxServerlessAudioSize = 12 * 1024 * 1024;
+const maxServerlessDuration = 20;
 
 export const config = {
   api: {
@@ -31,6 +36,15 @@ function parseForm(req) {
   });
 }
 
+function enforceServerlessLimits({ options, audioFile }) {
+  if (options.count > maxServerlessImages) {
+    throw new Error(`Auf Vercel sind maximal ${maxServerlessImages} Bilder pro Render empfohlen. Reduziere "Zufaellige Bilder" oder rendere lokal mit npm run dev.`);
+  }
+  if (audioFile?.size > maxServerlessAudioSize) {
+    throw new Error("Die Audio-Datei ist fuer Vercel zu gross. Nutze eine kuerzere/kleinere Datei oder rendere lokal mit npm run dev.");
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.status(405).json({ error: "Method not allowed" });
@@ -48,11 +62,13 @@ export default async function handler(req, res) {
       body = Object.fromEntries(Object.entries(parsed.fields).map(([key, value]) => [key, firstValue(value)]));
       const audioFile = firstValue(parsed.files.audio);
       audioPath = audioFile?.filepath || null;
+      body.audioSize = audioFile?.size || 0;
     } else {
       body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     }
 
     const options = normalizeOptions(body);
+    enforceServerlessLimits({ options, audioFile: { size: Number(body.audioSize || 0) } });
     const jobId = crypto.randomUUID();
     const workDir = path.join(os.tmpdir(), `faithcut-${jobId}`);
     await fs.mkdir(workDir, { recursive: true });
@@ -63,25 +79,28 @@ export default async function handler(req, res) {
     }
 
     const randomSeed = options.seed || crypto.randomUUID();
-    const chosenMeta = sample(driveImages, driveImages.length, randomSeed);
+    const chosenMeta = sample(driveImages, options.count, randomSeed);
     const images = [];
     for (const file of chosenMeta) {
       const imagePath = await downloadDriveFile({ fileId: file.id, name: file.name, apiKey, outputDir: workDir });
-      try {
-        await validateImage(imagePath);
-        images.push(imagePath);
-        if (images.length === options.count) break;
-      } catch {
-        // Skip files that Drive reports as images but FFmpeg cannot decode.
-      }
+      images.push(imagePath);
     }
 
     if (images.length < options.count) {
-      throw new Error(`Nur ${images.length} gueltige Drive-Bilder konnten geladen werden. Entferne HEIC/Shortcuts/kaputte Dateien oder reduziere die Bilderanzahl.`);
+      throw new Error(`Nur ${images.length} Drive-Bilder konnten geladen werden. Reduziere die Bilderanzahl oder versuche es erneut.`);
     }
 
     const outputPath = path.join(workDir, "faithcut.mp4");
-    const renderResult = await renderVideo({ images, audioPath, options, workDir, outputPath, imagesAlreadySelected: true });
+    const renderResult = await renderVideo({
+      images,
+      audioPath,
+      options,
+      workDir,
+      outputPath,
+      imagesAlreadySelected: true,
+      deadlineMs: Date.now() + serverlessRenderMs,
+      maxTargetDuration: maxServerlessDuration
+    });
     const buffer = await fs.readFile(outputPath);
     if (buffer.length > 4_300_000) {
       throw new Error("Das MP4 ist groesser als das Vercel-Limit von ca. 4,5 MB. Reduziere Bilderanzahl oder Sekunden pro Bild.");

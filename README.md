@@ -84,7 +84,9 @@ Environment Variable:
 GOOGLE_DRIVE_API_KEY=dein_key
 ```
 
-Wichtig: Auf Vercel funktionieren Google Drive und lokale Bild-Uploads fuer kleinere Dateien. Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deinem Rechner mit `npm run dev` startest, weil Vercel keinen Zugriff auf deine lokalen Ordner hat.
+Wichtig: Auf Vercel funktionieren Google Drive und lokale Bild-Uploads nur fuer kurze Render. Die Serverless Function bricht sonst mit `FUNCTION_INVOCATION_TIMEOUT` ab. Die App begrenzt Vercel-Render deshalb auf maximal 12 Bilder und ca. 20 Sekunden Zielvideo. Fuer laengere Videos mit Audio ist lokales Rendern mit `npm run dev` stabiler.
+
+Lokale Ordnerpfade wie `/Users/...` funktionieren nur, wenn du die App auf deinem Rechner mit `npm run dev` startest, weil Vercel keinen Zugriff auf deine lokalen Ordner hat.
 
 ## Empfohlene Werte
 
