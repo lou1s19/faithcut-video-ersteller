@@ -7,6 +7,20 @@ export const THEMES = [
 
 const editorial = new Map(catalog.map((entry) => [entry.filename.toUpperCase(), entry]));
 
+// Must match the intro, outro and pause lengths in scripts/psalmen_render.py.
+const INTRO_SECONDS = 5;
+const OUTRO_SECONDS = 8;
+const PAUSE_SECONDS = 3;
+
+export function relaxationSeconds(count) {
+  return count ? INTRO_SECONDS + OUTRO_SECONDS + (count - 1) * PAUSE_SECONDS : 0;
+}
+
+export function videoSeconds(clips) {
+  const readings = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
+  return readings + relaxationSeconds(clips.length);
+}
+
 export function withEditorial(row) {
   const entry = row.translation === "HFA" && row.collection === "Psalmen"
     ? editorial.get(row.filename?.toUpperCase())
@@ -38,9 +52,10 @@ export function choosePsalms(rows, theme, minutes, random = Math.random) {
     const picked = [];
     let seconds = 0;
     for (const row of shuffled) {
-      if (seconds + row.duration <= target + 30) {
+      const next = seconds + row.duration + (picked.length ? PAUSE_SECONDS : INTRO_SECONDS + OUTRO_SECONDS);
+      if (next <= target + 30) {
         picked.push(row);
-        seconds += row.duration;
+        seconds = next;
       }
     }
     const distance = Math.abs(target - seconds);

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, withEditorial } from "./selection";
+import { choosePsalms, videoSeconds, withEditorial } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
 
@@ -27,7 +27,7 @@ export default function PsalmenStudio() {
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
   const visibleRows = useMemo(() => rows.map(withEditorial), [rows]);
-  const total = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
+  const total = videoSeconds(clips);
   function loadCatalog() {
     return api("/catalog")
       .then((result) => {
