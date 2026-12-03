@@ -5,6 +5,9 @@
     },
     "api/render-drive.mjs": {
       "maxDuration": 60
+    },
+    "api/psalmen/[...path].mjs": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

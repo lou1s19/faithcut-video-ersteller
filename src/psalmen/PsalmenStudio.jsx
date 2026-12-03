@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import Library, { MetadataEditor } from "./Library";
 import Sequence from "./Sequence";
-import { api, json, download } from "./api";
+import { api, json, download, uploadFile, AuthError } from "./api";
 import "./style.css";
 
 export default function PsalmenStudio() {
@@ -19,18 +19,36 @@ export default function PsalmenStudio() {
   const [volume, setVolume] = useState(0.12);
   const [format, setFormat] = useState("landscape");
   const [resolution, setResolution] = useState("1080");
-  const [repository, setRepository] = useState(
-    "lou1s19/faithcut-video-ersteller",
-  );
-  const [branch, setBranch] = useState("main");
-  const [syncing, setSyncing] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [password, setPassword] = useState("");
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
+  function loadCatalog() {
+    return api("/catalog")
+      .then((result) => {
+        setRows(result);
+        setNeedsLogin(false);
+        setServiceError("");
+      })
+      .catch((error) =>
+        error instanceof AuthError
+          ? setNeedsLogin(true)
+          : setServiceError(error.message),
+      );
+  }
   useEffect(() => {
-    api("/catalog")
-      .then(setRows)
-      .catch((error) => setServiceError(error.message));
+    loadCatalog();
   }, []);
+  async function login(event) {
+    event.preventDefault();
+    try {
+      await api("/login", json("POST", { password }));
+      setPassword("");
+      await loadCatalog();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
   useEffect(() => {
     if (!jobId) return;
     let stopped = false;
@@ -46,7 +64,7 @@ export default function PsalmenStudio() {
           setJobId(null);
         }
       }
-    }, 1000);
+    }, 5000);
     return () => {
       stopped = true;
       clearInterval(timer);
@@ -74,14 +92,11 @@ export default function PsalmenStudio() {
       /\.(mp3|wav|m4a|ogg|flac)$/i.test(file.name),
     )) {
       try {
-        const form = new FormData();
-        form.append("file", file);
-        form.append("translation", translation);
-        form.append(
-          "collection",
-          collection === "Alle Bücher" ? "Weitere Bücher" : collection,
-        );
-        await api("/audio", { method: "POST", body: form });
+        await uploadFile(file, "audio", {
+          translation,
+          collection:
+            collection === "Alle Bücher" ? "Weitere Bücher" : collection,
+        });
         count++;
         setMessage(`${count} Aufnahmen importiert …`);
       } catch (error) {
@@ -131,9 +146,9 @@ export default function PsalmenStudio() {
   async function media(file, setter) {
     if (!file) return;
     try {
-      const form = new FormData();
-      form.append("file", file);
-      setter(await api("/media", { method: "POST", body: form }));
+      setMessage(`${file.name} wird hochgeladen …`);
+      setter(await uploadFile(file, "media"));
+      setMessage("");
     } catch (error) {
       setMessage(error.message);
     }
@@ -144,7 +159,7 @@ export default function PsalmenStudio() {
       setJob({
         status: "running",
         progress: 0,
-        message: "Export wird gestartet",
+        message: "Auftrag geht an GitHub …",
       });
       const result = await api(
         "/render",
@@ -177,24 +192,30 @@ export default function PsalmenStudio() {
       setMessage(error.message);
     }
   }
-  async function github(action) {
-    setSyncing(true);
-    try {
-      const result = await api(
-        "/github/" + action,
-        json("POST", { repository, branch }),
-      );
-      if (action === "load") setRows(await api("/catalog"));
-      setMessage(
-        action === "load"
-          ? `${result.updated} Aufnahmen aus GitHub aktualisiert.`
-          : `${result.saved} Aufnahmen auf GitHub gespeichert.`,
-      );
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setSyncing(false);
-    }
+  if (needsLogin) {
+    return (
+      <div className="app">
+        <header>
+          <span className="brand">Psalmen Studio</span>
+        </header>
+        <form className="panel setup-notice" onSubmit={login}>
+          <h2>Anmelden</h2>
+          <label>
+            Passwort
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <button className="primary" disabled={!password}>
+            Anmelden
+          </button>
+          {message && <p role="status">{message}</p>}
+        </form>
+      </div>
+    );
   }
   if (serviceError) {
     return (
@@ -203,18 +224,9 @@ export default function PsalmenStudio() {
           <span className="brand">Psalmen Studio</span>
         </header>
         <section className="panel setup-notice">
-          <h2>Psalmen-Studio lokal starten</h2>
+          <h2>Audiothek nicht erreichbar</h2>
           <p>{serviceError}</p>
-          <a
-            href="https://github.com/lou1s19/faithcut-video-ersteller#psalmen-studio"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Einrichtung auf GitHub öffnen
-          </a>
-          <button onClick={() => location.reload()}>
-            Verbindung erneut prüfen
-          </button>
+          <button onClick={loadCatalog}>Erneut versuchen</button>
         </section>
       </div>
     );
@@ -250,6 +262,11 @@ export default function PsalmenStudio() {
           {job.url && (
             <a className="primary" href={job.url}>
               MP4 herunterladen
+            </a>
+          )}
+          {job.log && (
+            <a href={job.log} target="_blank" rel="noreferrer">
+              Protokoll öffnen
             </a>
           )}
         </div>
@@ -375,8 +392,9 @@ export default function PsalmenStudio() {
             </select>
           </label>
           <p className="hint">
-            Die Vorschau zeigt den Hintergrund und spielt die Lesung. Im
-            exportierten MP4 werden Musik und Einblendungen zusammengeführt.
+            Die Vorschau zeigt den Hintergrund und spielt die Lesung. Das MP4
+            erstellt GitHub, das dauert je nach Länge 2 bis 20 Minuten. Fertige
+            Videos bleiben 14 Tage abrufbar.
           </p>
         </aside>
       </div>
@@ -394,47 +412,9 @@ export default function PsalmenStudio() {
           Katalog exportieren
         </button>
         <p className="hint">
-          JSON mit Themen, Freigaben und Versmarken für dein GitHub-Repository.
-          Audiodateien werden separat auf dem Rechner gespeichert, auf dem das
-          Tool läuft.
+          Themen, Freigaben und Versmarken werden automatisch bei GitHub
+          gespeichert. Export und Import sind nur für Sicherungen da.
         </p>
-        <details className="github">
-          <summary>GitHub-Katalog verbinden</summary>
-          <div className="github-fields">
-            <label>
-              Repository
-              <input
-                placeholder="lou1s19/dein-repository"
-                value={repository}
-                onChange={(e) => setRepository(e.target.value)}
-              />
-            </label>
-            <label>
-              Branch
-              <input
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
-              />
-            </label>
-            <button
-              disabled={syncing || !repository.trim()}
-              onClick={() => github("load")}
-            >
-              Von GitHub laden
-            </button>
-            <button
-              disabled={syncing || !repository.trim()}
-              onClick={() => github("save")}
-            >
-              Auf GitHub speichern
-            </button>
-          </div>
-          <p className="hint">
-            Verwendet psalmen.json. Zuerst die zugehörigen Audios importieren.
-            Für private Repositories und zum Speichern benötigt der lokal
-            gestartete Server GITHUB_TOKEN mit Zugriff auf dieses Repository.
-          </p>
-        </details>
       </footer>
     </div>
   );

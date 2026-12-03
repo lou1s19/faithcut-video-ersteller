@@ -1,0 +1,36 @@
+name: Psalmen-Upload zusammenfügen
+run-name: Zusammenfügen ${{ inputs.name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+      name:
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      NAME: ${{ inputs.name }}
+    steps:
+      - name: Teile zusammenfügen
+        run: |
+          [[ "$TAG" =~ ^psalmen-(audio|media)$ ]] || exit 1
+          [[ "$NAME" =~ ^[a-f0-9]{24,32}\.[a-z0-9]+$ ]] || exit 1
+          mkdir parts
+          gh release download "$TAG" -p "$NAME.part*" -D parts
+          cat $(ls parts/* | sort) > "$NAME"
+          gh release upload "$TAG" "$NAME" --clobber
+          release=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .id)
+          gh api --paginate "repos/$GH_REPO/releases/$release/assets?per_page=100" \
+            --jq ".[] | select(.name | startswith(\"$NAME.part\")) | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GH_REPO/releases/assets/$id"; done

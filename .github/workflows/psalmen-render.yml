@@ -1,0 +1,48 @@
+name: Psalmen-Video rendern
+run-name: Psalmen-Video ${{ inputs.job }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Export-ID
+        required: true
+      request:
+        description: Export-Auftrag als JSON
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PSALMEN_REQUEST: ${{ inputs.request }}
+      JOB: ${{ inputs.job }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: FFmpeg installieren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+      - name: Video rendern
+        run: |
+          [[ "$JOB" =~ ^[a-f0-9]{32}$ ]] || { echo "Ungültige Export-ID"; exit 1; }
+          python3 scripts/psalmen_render.py "$RUNNER_TEMP/work" "$RUNNER_TEMP/$JOB.mp4"
+      - name: Video hochladen
+        run: |
+          gh release view psalmen-exports > /dev/null 2>&1 ||
+            gh release create psalmen-exports --prerelease --latest=false --title psalmen-exports --notes "Fertige Videos des Psalmen-Studios, werden nach 14 Tagen gelöscht."
+          gh release upload psalmen-exports "$RUNNER_TEMP/$JOB.mp4" --clobber
+      - name: Alte Exporte aufräumen
+        if: always()
+        run: |
+          cutoff=$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          release=$(gh api "repos/$GH_REPO/releases/tags/psalmen-exports" --jq .id)
+          gh api --paginate "repos/$GH_REPO/releases/$release/assets?per_page=100" \
+            --jq ".[] | select(.created_at < \"$cutoff\") | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GH_REPO/releases/assets/$id"; done

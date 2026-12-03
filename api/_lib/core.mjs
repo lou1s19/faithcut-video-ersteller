@@ -1,0 +1,218 @@
+import crypto from "node:crypto";
+
+export const TRANSLATIONS = ["HFA", "Schlachter 2000"];
+export const COLLECTIONS = ["Psalmen", "Neues Testament", "Weitere Bücher"];
+export const AUDIO_TAG = "psalmen-audio";
+export const MEDIA_TAG = "psalmen-media";
+export const EXPORT_TAG = "psalmen-exports";
+export const CHUNK_SIZE = 4_000_000;
+export const MAX_VIDEO_SECONDS = 14_400;
+const AUDIO_EXT = /\.(mp3|wav|m4a|ogg|flac)$/i;
+const MEDIA_EXT = /\.(jpg|jpeg|png|webp|mp4|mov|webm|mp3|wav|m4a|ogg)$/i;
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function titleFromFilename(filename) {
+  const match = /(?:PSA|Psalm)[_\s-]*0*(\d+)/i.exec(filename);
+  if (match) return `Psalm ${Number(match[1])}`;
+  return filename.replace(/\.[^.]+$/, "");
+}
+
+// Same formula as the former local server, so existing catalog ids stay valid.
+export function recordingId(fileSha256, translation, collection) {
+  return crypto
+    .createHash("sha256")
+    .update(fileSha256 + translation + collection)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+export function extension(filename, pattern) {
+  const match = pattern.exec(filename || "");
+  if (!match) throw new HttpError(400, "Nicht unterstütztes Dateiformat.");
+  return match[0].toLowerCase();
+}
+
+export const audioExtension = (filename) => extension(filename, AUDIO_EXT);
+export const mediaExtension = (filename) => extension(filename, MEDIA_EXT);
+
+export const isAudioName = (name) => /^[a-f0-9]{24}\.[a-z0-9]+$/.test(name);
+export const isMediaName = (name) => /^[a-f0-9]{32}\.[a-z0-9]+$/.test(name);
+export const tagForName = (name) => {
+  if (isAudioName(name)) return AUDIO_TAG;
+  if (isMediaName(name)) return MEDIA_TAG;
+  throw new HttpError(400, "Ungültiger Dateiname.");
+};
+
+export const partName = (name, index) =>
+  `${name}.part${String(index).padStart(3, "0")}`;
+
+export function partCount(size) {
+  if (!Number.isInteger(size) || size <= 0 || size > 2_000_000_000)
+    throw new HttpError(400, "Ungültige Dateigröße.");
+  return Math.ceil(size / CHUNK_SIZE);
+}
+
+export const catalogAssetName = (now = Date.now()) => `catalog-${now}.json`;
+
+export function newestCatalogAsset(assets) {
+  return assets
+    .filter((asset) => /^catalog-\d+\.json$/.test(asset.name))
+    .sort((a, b) => Number(b.name.slice(8, -5)) - Number(a.name.slice(8, -5)))[0];
+}
+
+export function findAudioAsset(assets, id) {
+  return assets.find(
+    (asset) => asset.name.startsWith(id + ".") && !asset.name.includes(".part"),
+  );
+}
+
+export function validateVerses(verses, length) {
+  let previousEnd = 0;
+  let previousNumber = 0;
+  for (const verse of verses) {
+    const ok =
+      Number.isInteger(verse.number) &&
+      verse.number > previousNumber &&
+      Number.isFinite(verse.start) &&
+      Number.isFinite(verse.end) &&
+      previousEnd <= verse.start &&
+      verse.start < verse.end &&
+      verse.end <= length + 0.01;
+    if (!ok)
+      throw new HttpError(
+        400,
+        "Versmarken müssen aufsteigend, überlappungsfrei und innerhalb der Aufnahme liegen.",
+      );
+    previousEnd = verse.end;
+    previousNumber = verse.number;
+  }
+}
+
+export function cleanMetadata(input, row) {
+  const title = String(input?.title ?? "").trim();
+  if (!title || title.length > 80)
+    throw new HttpError(400, "Bitte einen Titel mit höchstens 80 Zeichen eingeben.");
+  const translation = input.translation ?? row.translation;
+  const collection = input.collection ?? row.collection;
+  if (!TRANSLATIONS.includes(translation) || !COLLECTIONS.includes(collection))
+    throw new HttpError(400, "Unbekannte Sammlung.");
+  const themes = Array.isArray(input.themes)
+    ? input.themes.map((t) => String(t).trim()).filter(Boolean)
+    : [];
+  if (themes.length > 20) throw new HttpError(400, "Höchstens 20 Themen.");
+  const verses = Array.isArray(input.verses) ? input.verses : [];
+  if (verses.length > 200) throw new HttpError(400, "Höchstens 200 Versmarken.");
+  const cleanVerses = verses.map((v) => ({
+    number: Number(v.number),
+    start: Number(v.start),
+    end: Number(v.end),
+  }));
+  validateVerses(cleanVerses, row.duration);
+  return {
+    title,
+    translation,
+    collection,
+    themes,
+    approved: Boolean(input.approved),
+    verses: cleanVerses,
+  };
+}
+
+export function mergeImport(rows, entries) {
+  if (!Array.isArray(entries) || entries.length > 10_000)
+    throw new HttpError(400, "Ungültiger Katalog.");
+  let updated = 0;
+  const next = rows.map((row) => {
+    const incoming = entries.find(
+      (item) =>
+        item?.filename === row.filename && item?.translation === row.translation,
+    );
+    if (!incoming) return row;
+    updated++;
+    return { ...row, ...cleanMetadata(incoming, row) };
+  });
+  return { rows: next, updated };
+}
+
+export function validateRender(request, rowsById) {
+  const clips = request?.clips;
+  if (!Array.isArray(clips) || !clips.length || clips.length > 150)
+    throw new HttpError(400, "Bitte 1 bis 150 Abschnitte wählen.");
+  const cleanClips = clips.map((clip) => {
+    const row = rowsById.get(clip?.id);
+    const start = Number(clip?.start);
+    const end = Number(clip?.end);
+    const label = String(clip?.label ?? "").trim().slice(0, 80);
+    if (!row || !(start >= 0 && start < end && end <= row.duration + 0.01) || !label)
+      throw new HttpError(400, "Ungültiger Audioausschnitt.");
+    return { id: row.id, start, end, label };
+  });
+  const total = cleanClips.reduce((sum, c) => sum + c.end - c.start, 0);
+  if (total > MAX_VIDEO_SECONDS)
+    throw new HttpError(400, "Maximale Videolänge ist vier Stunden.");
+  const mode = request.mode ?? "still";
+  const format = request.format ?? "landscape";
+  const resolution = String(request.resolution ?? "1080");
+  const volume = Number(request.volume ?? 0.12);
+  if (
+    !["still", "motion", "video"].includes(mode) ||
+    !["landscape", "portrait"].includes(format) ||
+    !["720", "1080"].includes(resolution) ||
+    !(volume >= 0 && volume <= 1)
+  )
+    throw new HttpError(400, "Bitte Eingaben prüfen.");
+  for (const media of [request.background, request.music])
+    if (media != null && !isMediaName(media))
+      throw new HttpError(400, "Ungültige Mediendatei.");
+  if (request.background) {
+    const isVideo = /\.(mp4|mov|webm)$/.test(request.background);
+    if ((mode === "video") !== isVideo)
+      throw new HttpError(400, "Bitte ein passendes Bild oder Video zum Hintergrundmodus wählen.");
+  }
+  return {
+    clips: cleanClips,
+    background: request.background || null,
+    music: request.music || null,
+    mode,
+    format,
+    resolution,
+    volume,
+    translations: Object.fromEntries(
+      cleanClips.map((c) => [c.id, rowsById.get(c.id).translation]),
+    ),
+  };
+}
+
+export const runTitle = (job) => `Psalmen-Video ${job}`;
+
+export function jobStatus(run, steps = []) {
+  if (!run)
+    return { status: "running", progress: 2, message: "Wartet auf GitHub …" };
+  if (run.status !== "completed") {
+    const done = steps.filter((s) => s.status === "completed").length;
+    const current = steps.find((s) => s.status === "in_progress");
+    const progress = steps.length ? Math.round((95 * done) / steps.length) : 5;
+    return {
+      status: "running",
+      progress: Math.max(progress, 5),
+      message:
+        run.status === "queued"
+          ? "In der Warteschlange bei GitHub …"
+          : `GitHub erstellt das Video${current ? ` (${current.name})` : ""} …`,
+    };
+  }
+  if (run.conclusion === "success")
+    return { status: "done", progress: 100, message: "Dein Video ist fertig." };
+  return {
+    status: "error",
+    progress: 100,
+    message: "Export fehlgeschlagen. Details stehen im GitHub-Protokoll.",
+    log: run.html_url,
+  };
+}

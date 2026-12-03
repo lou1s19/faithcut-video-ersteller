@@ -5,7 +5,6 @@ uploads/
 work/
 .DS_Store
 
-server/psalmen/data/
-__pycache__/
-.venv/
 .env
+__pycache__/
+coverage/
