@@ -8,6 +8,45 @@
   --surface: #191919;
   --muted: #a9a9a9;
 }
+
+/* Three-step mobile flow; the existing editor is available only in details. */
+.psalmen-studio .simple-studio { max-width: 760px; padding: 18px 16px 90px; }
+.psalmen-studio .simple-studio header { padding-bottom: 16px; }
+.psalmen-studio .header-hint { color: #aaa; font-size: 13px; }
+.psalmen-studio .steps { display: grid; gap: 16px; padding-top: 20px; }
+.psalmen-studio .step { position: relative; padding: 22px; }
+.psalmen-studio .step h2 { margin: 0 0 20px 38px; }
+.psalmen-studio .step-number { position: absolute; top: 19px; left: 21px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e8dbbd; color: #211e19; font-weight: 700; }
+.psalmen-studio .theme-grid, .psalmen-studio .length-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+.psalmen-studio .length-grid { grid-template-columns: repeat(5, 1fr); margin-top: 17px; }
+.psalmen-studio .theme-grid button, .psalmen-studio .length-grid button { min-height: 47px; border-radius: 10px; font-size: 14px; }
+.psalmen-studio .chosen { border-color: #e8dbbd !important; background: #3a362c !important; color: #fff !important; }
+.psalmen-studio .selection-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 8px; }
+.psalmen-studio .selection-summary button { white-space: nowrap; }
+.psalmen-studio .step .hint { line-height: 1.6; overflow-wrap: anywhere; }
+.psalmen-studio .background-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.psalmen-studio .background-choice > * { min-height: 90px; justify-content: center; align-items: center; text-align: center; border-radius: 12px; }
+.psalmen-studio .auto-background { display: flex; flex-direction: column; gap: 8px; }
+.psalmen-studio .background-swatch { display: block; width: 68px; height: 32px; border-radius: 5px; background: linear-gradient(160deg, #536879 0%, #272e3d 48%, #14181e 51%, #303b48 100%); }
+.psalmen-studio .create-button { display: block; width: 100%; min-height: 54px; margin-top: 19px; font-size: 17px; }
+.psalmen-studio .job-state { display: grid; gap: 12px; margin-top: 18px; }
+.psalmen-studio .job-state progress { width: 100%; }
+.psalmen-studio .job-state a { text-align: center; }
+.psalmen-studio .more-options { margin-top: 20px; }
+.psalmen-studio .more-options summary { cursor: pointer; padding: 16px; border: 1px solid #444; border-radius: 10px; font-size: 16px; }
+.psalmen-studio .advanced-layout { margin-top: 18px; }
+.psalmen-studio .advanced-layout .settings { display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 700px) {
+  .psalmen-studio .simple-studio { padding: 12px 12px 90px; }
+  .psalmen-studio .header-hint { display: none; }
+  .psalmen-studio .step { padding: 18px 14px; }
+  .psalmen-studio .step-number { top: 16px; left: 15px; }
+  .psalmen-studio .theme-grid { grid-template-columns: repeat(3, 1fr); }
+  .psalmen-studio .length-grid { grid-template-columns: repeat(3, 1fr); }
+  .psalmen-studio .theme-grid button, .psalmen-studio .length-grid button { min-height: 48px; }
+  .psalmen-studio .background-choice { grid-template-columns: 1fr; }
+  .psalmen-studio .advanced-layout { display: flex; flex-direction: column; }
+}
 .psalmen-studio * {
   box-sizing: border-box;
 }
@@ -463,3 +502,4 @@
 .psalmen-studio .setup-notice a {
   color: #eee;
 }
+

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { api, json, time } from "./api";
+import { THEMES } from "./selection";
 
 export function MetadataEditor({ row, onSave, onClose, report }) {
   const [draft, setDraft] = useState({ ...row });
@@ -97,8 +98,8 @@ export default function Library({
   random,
 }) {
   const [search, setSearch] = useState("");
-  const [theme, setTheme] = useState("");
-  const [minutes, setMinutes] = useState(10);
+  const [theme, setTheme] = useState("Ruhe");
+  const [minutes, setMinutes] = useState(30);
   const filtered = rows.filter(
     (row) =>
       row.translation === translation &&
@@ -193,11 +194,9 @@ export default function Library({
       <h3>Gezielte Zufallsauswahl</h3>
       <label>
         Thema
-        <input
-          placeholder="Alle freigegebenen Themen"
-          value={theme}
-          onChange={(e) => setTheme(e.target.value)}
-        />
+        <select value={theme} onChange={(e) => setTheme(e.target.value)}>
+          {THEMES.map((name) => <option key={name}>{name}</option>)}
+        </select>
       </label>
       <label>
         Maximale Länge in Minuten
@@ -219,3 +218,4 @@ export default function Library({
     </aside>
   );
 }
+

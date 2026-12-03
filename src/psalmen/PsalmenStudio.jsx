@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from "react";
-import Library, { MetadataEditor } from "./Library";
-import Sequence from "./Sequence";
-import { api, json, download, uploadFile, AuthError } from "./api";
+import React, { useEffect, useMemo, useState } from "react";
+import MobileFlow from "./MobileFlow";
+import { api, json, uploadFile, AuthError } from "./api";
+import { choosePsalms, withEditorial } from "./selection";
+import editorialCatalog from "./themes.json";
 import "./style.css";
 
 export default function PsalmenStudio() {
   const [rows, setRows] = useState([]);
   const [serviceError, setServiceError] = useState("");
   const [clips, setClips] = useState([]);
+  const [theme, setTheme] = useState("Ruhe");
+  const [minutes, setMinutes] = useState(30);
   const [translation, setTranslation] = useState("HFA");
   const [collection, setCollection] = useState("Psalmen");
   const [editing, setEditing] = useState(null);
@@ -23,10 +26,16 @@ export default function PsalmenStudio() {
   const [password, setPassword] = useState("");
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
+  const visibleRows = useMemo(() => rows.map(withEditorial), [rows]);
+  const total = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
   function loadCatalog() {
     return api("/catalog")
       .then((result) => {
         setRows(result);
+        setClips((current) => {
+          if (current.length) return current;
+          try { return choosePsalms(result, theme, minutes); } catch { return current; }
+        });
         setNeedsLogin(false);
         setServiceError("");
       })
@@ -113,35 +122,24 @@ export default function PsalmenStudio() {
     );
     setBusy(false);
   }
-  function random(filtered, theme, minutes) {
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 240)
-      return setMessage("Bitte eine Länge zwischen 1 und 240 Minuten wählen.");
-    const eligible = filtered.filter(
-      (row) =>
-        row.approved &&
-        (!theme.trim() ||
-          row.themes.some((t) =>
-            t.trim().toLowerCase().includes(theme.trim().toLowerCase()),
-          )),
-    );
-    for (let i = eligible.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
+  function random(filtered, selectedTheme, selectedMinutes) {
+    try {
+      setClips(choosePsalms(filtered, selectedTheme, selectedMinutes));
+      setMessage("");
+    } catch (error) {
+      setClips([]);
+      setMessage(error.message);
     }
-    let remaining = minutes * 60;
-    const selected = [];
-    for (const row of eligible) {
-      if (row.duration <= remaining) {
-        selected.push(makeClip(row));
-        remaining -= row.duration;
-      }
-    }
-    if (!selected.length)
-      return setMessage(
-        "Keine freigegebene Aufnahme passt zu Thema und Länge. Öffne „Bearbeiten“, um passende Aufnahmen freizugeben.",
-      );
-    setClips(selected);
-    setMessage(`${selected.length} passende Aufnahmen ausgewählt.`);
+  }
+  function pick(selectedTheme = theme, selectedMinutes = minutes) {
+    random(rows, selectedTheme, selectedMinutes);
+  }
+  async function saveEditorial() {
+    try {
+      const result = await api("/catalog/import", json("POST", editorialCatalog));
+      setRows(await api("/catalog"));
+      setMessage(`${result.updated} vorhandene HFA-Aufnahmen aktualisiert.`);
+    } catch (error) { setMessage(error.message); }
   }
   async function media(file, setter) {
     if (!file) return;
@@ -171,6 +169,7 @@ export default function PsalmenStudio() {
           volume,
           format,
           resolution,
+          relaxation: true,
         }),
       );
       setJobId(result.id);
@@ -231,191 +230,12 @@ export default function PsalmenStudio() {
       </div>
     );
   }
-  return (
-    <div className="app">
-      <header>
-        <span className="brand">Psalmen Studio</span>
-        <button
-          className="primary"
-          disabled={!clips.length || job?.status === "running"}
-          onClick={render}
-        >
-          {job?.status === "running"
-            ? "Video wird erstellt …"
-            : "Video erstellen"}
-        </button>
-      </header>
-      {message && (
-        <div className="notice" role="status">
-          {message}
-          <button aria-label="Meldung schließen" onClick={() => setMessage("")}>
-            Schließen
-          </button>
-        </div>
-      )}
-      {job && (
-        <div className="notice" role="status">
-          <span>{job.message}</span>
-          {job.status === "running" && (
-            <progress max="100" value={job.progress} />
-          )}{" "}
-          {job.url && (
-            <a className="primary" href={job.url}>
-              MP4 herunterladen
-            </a>
-          )}
-          {job.log && (
-            <a href={job.log} target="_blank" rel="noreferrer">
-              Protokoll öffnen
-            </a>
-          )}
-        </div>
-      )}
-      <div className="layout">
-        <Library
-          rows={rows}
-          selected={clips.map((clip) => clip.id)}
-          toggle={toggle}
-          edit={setEditing}
-          upload={upload}
-          busy={busy}
-          translation={translation}
-          setTranslation={setTranslation}
-          collection={collection}
-          setCollection={setCollection}
-          random={random}
-        />
-        <div className="center">
-          <Sequence
-            clips={clips}
-            rows={rows}
-            setClips={setClips}
-            background={background}
-            mode={mode}
-            format={format}
-          />
-          {editing && (
-            <MetadataEditor
-              key={editing.id}
-              row={editing}
-              onSave={(row) =>
-                setRows((current) =>
-                  current.map((item) => (item.id === row.id ? row : item)),
-                )
-              }
-              onClose={() => setEditing(null)}
-              report={setMessage}
-            />
-          )}
-        </div>
-        <aside className="panel settings">
-          <h2>Hintergrund</h2>
-          <label>
-            Darstellung
-            <select
-              value={mode}
-              onChange={(e) => {
-                setMode(e.target.value);
-                setBackground(null);
-              }}
-            >
-              <option value="still">Standbild</option>
-              <option value="motion">Sanfte Bewegung</option>
-              <option value="video">Video</option>
-            </select>
-          </label>
-          <label className="file-button">
-            Datei wählen
-            <input
-              key={mode}
-              type="file"
-              accept={
-                mode === "video"
-                  ? "video/mp4,video/webm,video/quicktime"
-                  : "image/png,image/jpeg,image/webp"
-              }
-              onChange={(e) => media(e.target.files[0], setBackground)}
-            />
-          </label>
-          {background && (
-            <p className="filename">
-              {background.name}{" "}
-              <button onClick={() => setBackground(null)}>Entfernen</button>
-            </p>
-          )}
-          <p className="hint">
-            Ohne Datei erhält dein Video einen dunklen Hintergrund. Naturclips
-            kannst du als MP4 importieren.
-          </p>
-          <h2>Musik</h2>
-          <label className="file-button">
-            Musik wählen
-            <input
-              type="file"
-              accept="audio/*"
-              onChange={(e) => media(e.target.files[0], setMusic)}
-            />
-          </label>
-          {music && (
-            <p className="filename">
-              {music.name}{" "}
-              <button onClick={() => setMusic(null)}>Entfernen</button>
-            </p>
-          )}
-          <label>
-            Lautstärke Musik · {Math.round(volume * 100)} %
-            <input
-              type="range"
-              min="0"
-              max=".5"
-              step=".01"
-              value={volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
-            />
-          </label>
-          <h2>Format</h2>
-          <label>
-            Seitenverhältnis
-            <select value={format} onChange={(e) => setFormat(e.target.value)}>
-              <option value="landscape">YouTube · 16:9</option>
-              <option value="portrait">TikTok / Shorts · 9:16</option>
-            </select>
-          </label>
-          <label>
-            Auflösung
-            <select
-              value={resolution}
-              onChange={(e) => setResolution(e.target.value)}
-            >
-              <option value="1080">1080p</option>
-              <option value="720">720p · schneller Test</option>
-            </select>
-          </label>
-          <p className="hint">
-            Die Vorschau zeigt den Hintergrund und spielt die Lesung. Das MP4
-            erstellt GitHub, das dauert je nach Länge 2 bis 20 Minuten. Fertige
-            Videos bleiben 14 Tage abrufbar.
-          </p>
-        </aside>
-      </div>
-      <footer>
-        <h2>Katalog</h2>
-        <label className="file-button">
-          Katalog importieren
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(e) => importCatalog(e.target.files[0])}
-          />
-        </label>
-        <button onClick={() => download(rows, "psalmen.json")}>
-          Katalog exportieren
-        </button>
-        <p className="hint">
-          Themen, Freigaben und Versmarken werden automatisch bei GitHub
-          gespeichert. Export und Import sind nur für Sicherungen da.
-        </p>
-      </footer>
-    </div>
-  );
+  return <MobileFlow {...{
+    rows, setRows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes,
+    pick, message, setMessage, background, setBackground, music, setMusic,
+    mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
+    translation, setTranslation, collection, setCollection, editing, setEditing,
+    busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
+    toggle,
+  }} />;
 }

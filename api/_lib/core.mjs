@@ -106,7 +106,7 @@ export function cleanMetadata(input, row) {
     ? input.themes.map((t) => String(t).trim()).filter(Boolean)
     : [];
   if (themes.length > 20) throw new HttpError(400, "Höchstens 20 Themen.");
-  const verses = Array.isArray(input.verses) ? input.verses : [];
+  const verses = Array.isArray(input.verses) ? input.verses : row.verses ?? [];
   if (verses.length > 200) throw new HttpError(400, "Höchstens 200 Versmarken.");
   const cleanVerses = verses.map((v) => ({
     number: Number(v.number),
@@ -154,7 +154,8 @@ export function validateRender(request, rowsById) {
     return { id: row.id, start, end, label };
   });
   const total = cleanClips.reduce((sum, c) => sum + c.end - c.start, 0);
-  if (total > MAX_VIDEO_SECONDS)
+  const relaxation = request.relaxation === true;
+  if (total + (relaxation ? 13 + Math.max(0, cleanClips.length - 1) * 3 : 0) > MAX_VIDEO_SECONDS)
     throw new HttpError(400, "Maximale Videolänge ist vier Stunden.");
   const mode = request.mode ?? "still";
   const format = request.format ?? "landscape";
@@ -183,6 +184,7 @@ export function validateRender(request, rowsById) {
     format,
     resolution,
     volume,
+    relaxation,
     translations: Object.fromEntries(
       cleanClips.map((c) => [c.id, rowsById.get(c.id).translation]),
     ),
@@ -216,3 +218,4 @@ export function jobStatus(run, steps = []) {
     log: run.html_url,
   };
 }
+
