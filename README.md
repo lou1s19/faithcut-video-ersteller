@@ -111,3 +111,40 @@ Lokal gespeicherte Videos landen in:
 ```text
 exports/
 ```
+
+## Psalmen-Studio
+
+Über die Navigation stehen jetzt **Psalmen-Studio** und **Foto-Loops** zur Verfügung. Das Psalmen-Studio verarbeitet Kapitelaufnahmen, Ausschnitte und gespeicherte Versmarken. Es erstellt MP4-Dateien mit Standbild, langsamer Bildbewegung oder einem Hintergrundvideo, optionaler Musik und automatisch wechselnden Bibelstellen. Querformat und Hochformat werden mit 720p oder 1080p unterstützt.
+
+### Lokale Einrichtung
+
+Zusätzlich zu Node.js werden Python 3.11 oder neuer und systemweites FFmpeg benötigt. Unter macOS lässt sich FFmpeg mit `brew install ffmpeg` installieren. Im Projektordner einmalig ausführen.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/psalmen/requirements.txt
+npm install
+npm run dev
+```
+
+Unter Windows `python` und `.venv\Scripts\python.exe` verwenden. Der Node-Server erkennt die virtuelle Umgebung und startet den Psalmen-Dienst bei Bedarf automatisch. Ein abweichender Python-Pfad lässt sich über `PYTHON` setzen. Der interne Dienst verwendet standardmäßig Port 3334, änderbar mit `PSALMEN_PORT`.
+
+Der Foto-Loop-Modus verwendet weiterhin seine mitgelieferten Binaries. Das Psalmen-Studio verwendet systemweites FFmpeg, weil das mitgelieferte Binary den benötigten Filter `drawtext` nicht enthält. `FFMPEG_PATH` kann auf eine passende Installation zeigen. Für die Audioanalyse wird das vorhandene ffprobe verwendet, alternativ `FFPROBE_PATH`.
+
+Auf Vercel bleibt der Foto-Loop-Export verfügbar. Die dauerhaft gespeicherte Audiothek und die langen Psalmen-Exporte laufen lokal. Der gehostete Psalmen-Modus zeigt dafür einen Einrichtungshinweis.
+
+### Audiothek und Auswahl
+
+Zuerst Übersetzung und Sammlung wählen und dann einen Audioordner importieren. `PSA_023.mp3` wird als Psalm 23 erkannt. Die Dateien werden auf den Rechner kopiert, auf dem der lokale Server läuft. Identische Aufnahmen innerhalb derselben Sammlung werden beim erneuten Import erkannt.
+
+Unter „Bearbeiten“ Themen und die Freigabe für Zufallsauswahl setzen. Die Auswahl berücksichtigt Übersetzung, Sammlung, Thema und maximale Länge und verwendet jede Aufnahme höchstens einmal. Einzelne Verse benötigen geprüfte Zeitmarken. Pro Zeile `Versnummer, Startsekunde, Endsekunde` eintragen. Danach erscheinen „Ab Vers“ und „Bis Vers“ in der Sequenz. Automatische Spracherkennung und Pinterest-/Stock-Suche sind noch nicht angebunden.
+
+Die Vorschau spielt die Lesung und zeigt den Hintergrund. Im MP4 werden Musik und Einblendungen zusammengeführt. Ein Export läuft jeweils zur Zeit. Laufende Exporte enden beim Serverneustart. Die Videozusammenstellung wird beim Neuladen zurückgesetzt, die Audiothek bleibt gespeichert.
+
+### GitHub-Katalog
+
+`psalmen.json` enthält die Metadaten der beiden Testkapitel. Audiodateien liegen lokal und werden von Git ignoriert. Nach dem Audioimport kann der Katalog über die Oberfläche geladen werden. Der Abgleich erfolgt über Dateiname und Übersetzung.
+
+Unter „GitHub-Katalog verbinden“ ist `lou1s19/faithcut-video-ersteller` vorausgewählt. Laden und Speichern verwenden die GitHub Contents API. Für dieses private Repository muss der lokale Server mit `GITHUB_TOKEN` gestartet werden. Das Token benötigt Zugriff auf das Repository, zum Speichern zusätzlich Contents-Schreibrechte. Es wird ausschließlich im Python-Server verwendet und gehört in keine versionierte Datei. Alternativ lässt sich der Katalog als JSON importieren und exportieren.
+
+Audios, Hintergrunddateien, Katalog und Exporte werden in `server/psalmen/data/` gespeichert. Für ein Backup diesen Ordner sichern. Mit `PSALMEN_DATA_DIR` lässt sich ein anderer Speicherort festlegen.

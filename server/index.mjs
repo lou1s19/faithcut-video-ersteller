@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
+import { mountPsalmen } from "./psalmen-service.mjs";
 import multer from "multer";
 import { downloadDriveFile, listDriveImages, serializeDriveImage } from "./drive.mjs";
 import { defaultAutoImageLimit, ffmpegPath, ffprobePath, findImages, normalizeOptions, renderVideo, run, sample, validateImage } from "./render-core.mjs";
@@ -32,6 +33,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage });
 const app = express();
+mountPsalmen(app, rootDir, { FFMPEG_PATH: ffmpegPath, FFPROBE_PATH: ffprobePath });
 app.use(express.json({ limit: "2mb" }));
 app.use("/exports", express.static(exportDir));
 

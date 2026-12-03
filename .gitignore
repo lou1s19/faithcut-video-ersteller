@@ -4,3 +4,8 @@ exports/*.mp4
 uploads/
 work/
 .DS_Store
+
+server/psalmen/data/
+__pycache__/
+.venv/
+.env

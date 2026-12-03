@@ -1,0 +1,465 @@
+.psalmen-studio {
+  font-family: Inter, Arial, sans-serif;
+  color: #eee;
+  background: #111;
+  font-synthesis: none;
+  color-scheme: dark;
+  --border: #383838;
+  --surface: #191919;
+  --muted: #a9a9a9;
+}
+.psalmen-studio * {
+  box-sizing: border-box;
+}
+.psalmen-studio {
+  margin: 0;
+}
+.psalmen-studio button,
+.psalmen-studio input,
+.psalmen-studio select,
+.psalmen-studio textarea,
+.psalmen-studio .file-button {
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid #515151;
+  background: #202020;
+  color: #eee;
+  border-radius: 5px;
+  padding: 10px 12px;
+}
+.psalmen-studio button,
+.psalmen-studio .file-button {
+  cursor: pointer;
+}
+.psalmen-studio button:hover,
+.psalmen-studio .file-button:hover {
+  background: #333;
+}
+.psalmen-studio button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.psalmen-studio input:focus-visible,
+.psalmen-studio button:focus-visible,
+.psalmen-studio select:focus-visible,
+.psalmen-studio textarea:focus-visible,
+.psalmen-studio .file-button:focus-within {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.psalmen-studio input[type="checkbox"] {
+  accent-color: #ddd;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.psalmen-studio input[type="range"] {
+  accent-color: #ddd;
+  width: 100%;
+  padding: 0;
+}
+.psalmen-studio input,
+.psalmen-studio select,
+.psalmen-studio textarea {
+  width: 100%;
+  min-width: 0;
+}
+.psalmen-studio h1,
+.psalmen-studio h2,
+.psalmen-studio h3,
+.psalmen-studio p {
+  margin: 0;
+}
+.psalmen-studio h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+.psalmen-studio h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 25px;
+}
+.psalmen-studio label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: #ccc;
+}
+.psalmen-studio .app {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.psalmen-studio header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0 25px;
+  border-bottom: 1px solid var(--border);
+  gap: 20px;
+}
+.psalmen-studio .brand {
+  font-size: 27px;
+  font-weight: 650;
+  letter-spacing: -1px;
+}
+.psalmen-studio .primary {
+  background: #eee;
+  color: #151515;
+  padding: 12px 24px;
+  border: 0;
+  text-decoration: none;
+  border-radius: 5px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.psalmen-studio .primary:hover {
+  background: #fff;
+}
+.psalmen-studio .layout {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr) 260px;
+  gap: 18px;
+  margin: 24px 0;
+}
+.psalmen-studio .panel,
+.psalmen-studio .editor {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 7px;
+  padding: 18px;
+}
+.psalmen-studio .library,
+.psalmen-studio .settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: start;
+}
+.psalmen-studio .file-button {
+  position: relative;
+  text-align: center;
+  display: block;
+  overflow: hidden;
+}
+.psalmen-studio .file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.psalmen-studio .secondary {
+  font-size: 12px;
+  background: transparent;
+}
+.psalmen-studio .recordings {
+  max-height: 350px;
+  overflow: auto;
+}
+.psalmen-studio .recording {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.psalmen-studio .recording button {
+  grid-column: 1/-1;
+  padding: 5px 8px;
+  justify-self: start;
+  margin-left: 25px;
+  font-size: 11px;
+  background: transparent;
+}
+.psalmen-studio .check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.psalmen-studio .check input {
+  width: auto;
+}
+.psalmen-studio .check small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 5px;
+}
+.psalmen-studio .hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.psalmen-studio .workspace {
+  min-width: 0;
+}
+.psalmen-studio .preview {
+  aspect-ratio: 16/9;
+  background: #181818;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+}
+.psalmen-studio .preview.portrait {
+  aspect-ratio: 9/16;
+  max-height: 540px;
+  margin: auto;
+}
+.psalmen-studio .preview img,
+.psalmen-studio .preview video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.psalmen-studio .preview-title {
+  position: relative;
+  text-align: center;
+  padding: 24px;
+  text-shadow: 0 2px 6px #000;
+}
+.psalmen-studio .preview h1 {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(28px, 3vw, 48px);
+  overflow-wrap: anywhere;
+}
+.psalmen-studio .preview p {
+  font-family: Georgia, serif;
+  margin-top: 18px;
+  font-size: 15px;
+}
+.psalmen-studio .moving {
+  animation: drift 30s linear infinite alternate;
+}
+@keyframes drift {
+  to {
+    transform: scale(1.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .psalmen-studio .moving {
+    animation: none;
+  }
+}
+.psalmen-studio audio {
+  width: 100%;
+  height: 38px;
+  margin: 10px 0;
+}
+.psalmen-studio .sequence {
+  margin-top: 16px;
+}
+.psalmen-studio .section-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  font-size: 12px;
+  color: #bbb;
+}
+.psalmen-studio .clip {
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
+}
+.psalmen-studio .clip-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.psalmen-studio .clip-title button {
+  font-size: 11px;
+  padding: 6px 8px;
+}
+.psalmen-studio .clip-title button:first-child {
+  margin-right: auto;
+}
+.psalmen-studio .selected {
+  background: #eee;
+  color: #111;
+}
+.psalmen-studio .clip-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px 82px;
+  gap: 10px;
+}
+.psalmen-studio .clip-fields input {
+  padding: 9px;
+}
+.psalmen-studio .settings h2:not(:first-child) {
+  border-top: 1px solid var(--border);
+  padding-top: 25px;
+  margin-top: 8px;
+}
+.psalmen-studio .filename {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.psalmen-studio .filename button {
+  font-size: 11px;
+  padding: 3px 7px;
+}
+.psalmen-studio .actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.psalmen-studio .editor {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.psalmen-studio .editor textarea {
+  font-family: monospace;
+}
+.psalmen-studio .notice {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid #555;
+  padding: 14px;
+  margin-top: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.psalmen-studio .notice progress {
+  accent-color: #eee;
+  max-width: 160px;
+}
+.psalmen-studio .notice button {
+  flex-shrink: 0;
+}
+.psalmen-studio footer {
+  border-top: 1px solid var(--border);
+  padding-top: 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.psalmen-studio footer .hint {
+  flex: 1;
+  min-width: 230px;
+  font-size: 11px;
+}
+.psalmen-studio footer .file-button {
+  flex-shrink: 0;
+}
+@media (min-width: 1500px) {
+  .psalmen-studio .layout {
+    grid-template-columns: 290px minmax(0, 1fr) 280px;
+  }
+}
+@media (max-width: 1100px) {
+  .psalmen-studio .layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .psalmen-studio .settings {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .psalmen-studio .settings h2 {
+    grid-column: 1/-1;
+  }
+  .psalmen-studio .settings h2:not(:first-child) {
+    padding-top: 15px;
+  }
+}
+@media (max-width: 700px) {
+  .psalmen-studio .app {
+    padding: 16px;
+  }
+  .psalmen-studio header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .psalmen-studio .brand {
+    font-size: 25px;
+  }
+  .psalmen-studio .layout {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 16px;
+  }
+  .psalmen-studio .panel,
+  .psalmen-studio .center,
+  .psalmen-studio .settings {
+    width: 100%;
+  }
+  .psalmen-studio .settings {
+    display: flex;
+  }
+  .psalmen-studio .recordings {
+    max-height: 230px;
+  }
+  .psalmen-studio .clip-fields {
+    grid-template-columns: minmax(0, 1fr) 72px 72px;
+  }
+  .psalmen-studio .clip-fields label {
+    font-size: 11px;
+  }
+  .psalmen-studio .notice {
+    flex-wrap: wrap;
+  }
+  .psalmen-studio .notice progress {
+    max-width: none;
+    width: 100%;
+  }
+  .psalmen-studio footer {
+    gap: 12px;
+  }
+  .psalmen-studio footer h2 {
+    width: 100%;
+  }
+}
+.psalmen-studio .github {
+  width: 100%;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  font-size: 13px;
+}
+.psalmen-studio .github summary {
+  cursor: pointer;
+}
+.psalmen-studio .github-fields {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+.psalmen-studio .github-fields label:first-child {
+  flex: 1;
+  min-width: 220px;
+}
+.psalmen-studio .github-fields label:nth-child(2) {
+  width: 120px;
+}
+
+.psalmen-studio .setup-notice {
+  margin-top: 24px;
+  display: grid;
+  gap: 20px;
+  max-width: 720px;
+  line-height: 1.6;
+}
+.psalmen-studio .setup-notice a {
+  color: #eee;
+}

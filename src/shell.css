@@ -1,0 +1,37 @@
+body {
+  margin: 0;
+  background: #111;
+  color: #eee;
+  font-family: Inter, Arial, sans-serif;
+}
+[hidden] {
+  display: none !important;
+}
+.mode-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 24px;
+  border-bottom: 1px solid #383838;
+  flex-wrap: wrap;
+}
+.mode-nav span {
+  font-size: 15px;
+  font-weight: 700;
+  margin-right: auto;
+}
+.mode-nav a {
+  color: #aaa;
+  text-decoration: none;
+  padding: 9px 12px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.mode-nav a[aria-current] {
+  color: #111;
+  background: #eee;
+}
+.mode-nav a:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
