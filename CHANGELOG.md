@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-04 (2)
+- Schritt 2 „Bild und Musik“: Musikliste mit Probehören (library.json im Release psalmen-media), automatische Naturbilder/-videos je Psalm von Pixabay (Release psalmen-stock, Sync `scripts/stock-sync.mjs`, Workflow psalmen-stock.yml monatlich, Secret PIXABAY_API_KEY, Sicherung in ~/.secrets/pixabay-api-key.txt). Pexels gibt keine neuen API-Schlüssel aus.
+- Render: „Hoffnung für alle“ entfernt, unten „@hoffnungaufjesus“, Psalmtitel blendet ein/aus über die ganze Lesung, Überblendungen in den Pausen, einheitlicher Farblook, Ken-Burns für Fotos, Musik-Fades. Probevideo auf GitHub Actions: Länge exakt (114,01 s).
+- Offen: Musik-Lauf mit echter Datei testen, library.json kann bei gleichzeitigen Uploads einen Eintrag verlieren.
+
 ## 2026-12-04
 - Handy-Ablauf in 3 Schritten (Thema und Länge, Hintergrund, Video erstellen), Rest unter „Mehr Optionen“. Themen für alle 150 Psalmen in `src/psalmen/themes.json`, Vorgabe in `PSALMEN-STUDIO-VORGABE.md`.
 - Entspannungsrender: 5 s Intro, 3 s Pause zwischen Psalmen, 8 s Outro, Musik blendet ein und aus. Diese Zeiten zählen jetzt in die gewählte Länge (`videoSeconds` in `selection.js`, Werte gleich halten mit `psalmen_render.py`).

@@ -182,7 +182,7 @@ def segment_filter(width, height, kind, segment, title_file, handle_file, card, 
     else:
         size_text, y = int(width * .031), '(h-text_h)/2+h*0.25'
     chain += ',' + drawtext(title_file, 'serif', size_text, TEXT_COLOR, y,
-                            'shadowcolor=black@0.55:shadowx=0:shadowy=2',
+                            'shadowcolor=black@0.6:shadowx=0:shadowy=3:borderw=2:bordercolor=black@0.35',
                             fade_alpha(*window), (window[0], window[1]))
     chain += ',' + drawtext(handle_file, 'sans', max(10, int(width * .014)), f'{TEXT_COLOR}@0.7',
                             'h*0.92-text_h/2', 'shadowcolor=black@0.35:shadowx=1:shadowy=1')
