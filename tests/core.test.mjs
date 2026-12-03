@@ -11,6 +11,10 @@ import {
   recordingId,
   tagForName,
   titleFromFilename,
+  addLibraryEntry,
+  isStockName,
+  mediaType,
+  sortLibrary,
   validateRender,
 } from "../api/_lib/core.mjs";
 
@@ -98,6 +102,53 @@ describe("render requests", () => {
     expect(() => validateRender({ clips: [clip], mode: "video", background: image }, rows)).toThrow(/passendes/);
     expect(validateRender({ clips: [clip], mode: "motion", background: image }, rows).background).toBe(image);
     expect(() => validateRender({ clips: [clip], background: "../etc/passwd" }, rows)).toThrow(/Mediendatei/);
+  });
+});
+
+describe("background plan and channel", () => {
+  const rows = new Map([[row.id, row]]);
+  const clip = { id: row.id, start: 0, end: 30, label: "Psalm 1" };
+  it("passes a valid plan and channel through", () => {
+    const result = validateRender({ clips: [clip, { ...clip, start: 30, end: 70 }], backgroundPlan: ["pb-photo-1", "pb-video-22"], channel: " Ruhe Kanal " }, rows);
+    expect(result.backgroundPlan).toEqual(["pb-photo-1", "pb-video-22"]);
+    expect(result.channel).toBe("Ruhe Kanal");
+  });
+  it("defaults both to null", () => {
+    const result = validateRender({ clips: [clip] }, rows);
+    expect(result.backgroundPlan).toBeNull();
+    expect(result.channel).toBeNull();
+  });
+  it("rejects wrong lengths, foreign ids and long channel names", () => {
+    expect(() => validateRender({ clips: [clip], backgroundPlan: [] }, rows)).toThrow(/Bildplan/);
+    expect(() => validateRender({ clips: [clip], backgroundPlan: ["pb-photo-1", "pb-photo-2"] }, rows)).toThrow(/Bildplan/);
+    expect(() => validateRender({ clips: [clip], backgroundPlan: ["../x"] }, rows)).toThrow(/Bildplan/);
+    expect(() => validateRender({ clips: [clip], backgroundPlan: "pb-photo-1" }, rows)).toThrow(/Bildplan/);
+    expect(() => validateRender({ clips: [clip], channel: "x".repeat(41) }, rows)).toThrow(/40/);
+    expect(validateRender({ clips: [clip], channel: "x".repeat(40) }, rows).channel).toHaveLength(40);
+  });
+  it("still counts relaxation intro and pauses toward the limit", () => {
+    const long = new Map([[row.id, { ...row, duration: 14_400 }]]);
+    expect(() => validateRender({ clips: [{ ...clip, end: 14_390 }], relaxation: true }, long)).toThrow(/vier Stunden/);
+    expect(validateRender({ clips: [{ ...clip, end: 14_390 }] }, long).relaxation).toBe(false);
+  });
+});
+
+describe("library helpers", () => {
+  it("detects stock names and media types", () => {
+    expect(isStockName("pb-photo-12.jpg")).toBe(true);
+    expect(isStockName("pb-video-12-thumb.jpg")).toBe(true);
+    expect(isStockName("pb-video-12.mov")).toBe(false);
+    expect(isStockName("px-photo-12.jpg")).toBe(false);
+    expect(mediaType("a.MP3")).toBe("audio");
+    expect(mediaType("a.webm")).toBe("video");
+    expect(mediaType("a.png")).toBe("image");
+  });
+  it("adds entries once and sorts newest first", () => {
+    const first = addLibraryEntry(null, { id: "a", uploadedAt: "2026-01-01" });
+    expect(addLibraryEntry(first, { id: "a", uploadedAt: "2026-03-01" })).toBe(first);
+    const both = addLibraryEntry(first, { id: "b", uploadedAt: "2026-02-01" });
+    expect(sortLibrary(both).map((e) => e.id)).toEqual(["b", "a"]);
+    expect(sortLibrary(null)).toEqual([]);
   });
 });
 

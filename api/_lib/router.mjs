@@ -5,19 +5,27 @@ import {
   COLLECTIONS,
   EXPORT_TAG,
   HttpError,
+  LIBRARY_ASSET,
   MAX_VIDEO_SECONDS,
+  MEDIA_TAG,
+  STOCK_MANIFEST,
+  STOCK_TAG,
+  addLibraryEntry,
   TRANSLATIONS,
   audioExtension,
   cleanMetadata,
   findAudioAsset,
   isMediaName,
+  isStockName,
   jobStatus,
   mediaExtension,
+  mediaType,
   mergeImport,
   partCount,
   partName,
   recordingId,
   runTitle,
+  sortLibrary,
   tagForName,
   titleFromFilename,
   validateRender,
@@ -26,6 +34,12 @@ import { checkPassword, isAuthorized, sessionCookie } from "./auth.mjs";
 
 const RENDER_WORKFLOW = "psalmen-render.yml";
 const MERGE_WORKFLOW = "psalmen-merge.yml";
+
+const STOCK_CACHE_MS = 5 * 60_000;
+let stockCache = null;
+export const resetStockCache = () => {
+  stockCache = null;
+};
 
 const ok = (json, status = 200) => ({ status, json });
 const redirect = (location) => ({ status: 302, location });
@@ -102,7 +116,17 @@ export async function route(request, { github, password }) {
     const parts = Number(body?.parts);
     if (!Number.isInteger(parts) || parts < 1) throw new HttpError(400, "Ungültiger Upload.");
     if (parts > 1) await gh.dispatch(MERGE_WORKFLOW, { tag, name: second });
-    if (tag !== AUDIO_TAG) return ok({ id: second, name: String(body.filename || second).slice(0, 120) });
+    if (tag !== AUDIO_TAG) {
+      const media = { id: second, name: String(body.filename || second).slice(0, 120) };
+      const library = await gh.readJsonAsset(MEDIA_TAG, LIBRARY_ASSET);
+      const next = addLibraryEntry(library, {
+        ...media,
+        type: mediaType(second),
+        uploadedAt: new Date().toISOString(),
+      });
+      if (next !== library) await gh.writeJsonAsset(MEDIA_TAG, LIBRARY_ASSET, next);
+      return ok(media);
+    }
     const duration = Number(body.duration);
     if (!(duration > 0 && duration <= MAX_VIDEO_SECONDS))
       throw new HttpError(400, "Ungültige Audiodauer.");
@@ -140,6 +164,38 @@ export async function route(request, { github, password }) {
     if (!isMediaName(second)) throw new HttpError(404, "Mediendatei fehlt.");
     const asset = (await gh.assets(tagForName(second))).find((a) => a.name === second);
     if (!asset) throw new HttpError(404, "Mediendatei wird noch verarbeitet.");
+    return redirect(await gh.downloadUrl(asset.id));
+  }
+
+  if (first === "library" && !second && method === "GET")
+    return ok(sortLibrary(await gh.readJsonAsset(MEDIA_TAG, LIBRARY_ASSET)));
+
+  if (first === "library" && second && method === "DELETE") {
+    if (!isMediaName(second)) throw new HttpError(404, "Mediendatei fehlt.");
+    const library = (await gh.readJsonAsset(MEDIA_TAG, LIBRARY_ASSET)) || [];
+    const files = (await gh.assets(MEDIA_TAG)).filter(
+      (a) => a.name === second || a.name.startsWith(`${second}.part`),
+    );
+    const rest = library.filter((entry) => entry.id !== second);
+    if (rest.length === library.length && !files.length)
+      throw new HttpError(404, "Mediendatei fehlt.");
+    if (rest.length !== library.length) await gh.writeJsonAsset(MEDIA_TAG, LIBRARY_ASSET, rest);
+    for (const file of files) await gh.deleteAsset(file.id);
+    return ok({ ok: true });
+  }
+
+  if (first === "stock" && !second && method === "GET") {
+    if (stockCache && Date.now() - stockCache.at < STOCK_CACHE_MS) return ok(stockCache.list);
+    const manifest = await gh.readJsonAsset(STOCK_TAG, STOCK_MANIFEST);
+    const list = Array.isArray(manifest) ? manifest : [];
+    stockCache = { at: Date.now(), list };
+    return ok(list);
+  }
+
+  if (first === "stock" && second && method === "GET") {
+    if (!isStockName(second)) throw new HttpError(404, "Stockdatei fehlt.");
+    const asset = (await gh.existingAssets(STOCK_TAG)).find((a) => a.name === second);
+    if (!asset) throw new HttpError(404, "Stockdatei fehlt.");
     return redirect(await gh.downloadUrl(asset.id));
   }
 

@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, videoSeconds, withEditorial } from "./selection";
+import { choosePsalms, planBackgrounds, videoSeconds, withEditorial } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
+
+const MUSIC_KEY = "psalmen-musik";
+
+function rememberedMusic() {
+  try { return localStorage.getItem(MUSIC_KEY); } catch { return null; }
+}
 
 export default function PsalmenStudio() {
   const [rows, setRows] = useState([]);
@@ -26,6 +32,9 @@ export default function PsalmenStudio() {
   const [password, setPassword] = useState("");
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
+  const [stock, setStock] = useState([]);
+  const [plan, setPlan] = useState([]);
+  const [tracks, setTracks] = useState([]);
   const visibleRows = useMemo(() => rows.map(withEditorial), [rows]);
   const total = videoSeconds(clips);
   function loadCatalog() {
@@ -48,6 +57,44 @@ export default function PsalmenStudio() {
   useEffect(() => {
     loadCatalog();
   }, []);
+  function loadExtras() {
+    api("/stock")
+      .then((items) => setStock(Array.isArray(items) ? items : []))
+      .catch(() => setStock([]));
+    api("/library")
+      .then((items) => {
+        const audio = (Array.isArray(items) ? items : []).filter((item) => item.type === "audio");
+        setTracks(audio);
+        const remembered = rememberedMusic();
+        if (remembered) setMusic((current) => current || audio.find((item) => item.id === remembered) || null);
+      })
+      .catch(() => setTracks([]));
+  }
+  useEffect(() => {
+    if (rows.length) loadExtras();
+  }, [rows.length > 0]);
+  const clipKeys = clips.map((clip) => clip.key).join();
+  function replan() {
+    setPlan(planBackgrounds(clips, stock, theme));
+  }
+  useEffect(replan, [clipKeys, stock, theme]);
+  function chooseMusic(item) {
+    setMusic(item);
+    try { localStorage.setItem(MUSIC_KEY, item?.id || ""); } catch {}
+  }
+  async function addMusic(file) {
+    if (!file) return;
+    try {
+      setMessage(`${file.name} wird hochgeladen …`);
+      const uploaded = await uploadFile(file, "media");
+      const item = { ...uploaded, type: "audio", uploadedAt: new Date().toISOString() };
+      setTracks((current) => [item, ...current.filter((track) => track.id !== item.id)]);
+      chooseMusic(item);
+      setMessage("");
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
   async function login(event) {
     event.preventDefault();
     try {
@@ -164,6 +211,7 @@ export default function PsalmenStudio() {
         json("POST", {
           clips,
           background: background?.id,
+          ...(!background && plan.length === clips.length ? { backgroundPlan: plan } : {}),
           mode,
           music: music?.id,
           volume,
@@ -236,6 +284,6 @@ export default function PsalmenStudio() {
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
-    toggle,
+    toggle, stock, plan, replan, tracks, chooseMusic, addMusic,
   }} />;
 }

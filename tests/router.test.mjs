@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { route } from "../api/_lib/router.mjs";
+import { resetStockCache, route } from "../api/_lib/router.mjs";
 import { sessionValue } from "../api/_lib/auth.mjs";
 
 const PASSWORD = "geheim";
@@ -7,12 +7,19 @@ const cookie = `psalmen_auth=${sessionValue(PASSWORD)}`;
 const id = "a".repeat(24);
 
 function fakeGitHub() {
-  const state = { catalog: [{ id, filename: "PSA_001.mp3", duration: 70, title: "Psalm 1", translation: "HFA", collection: "Psalmen", themes: [], approved: false, verses: [] }], uploads: [], dispatches: [], assets: { "psalmen-audio": [{ id: 1, name: `${id}.mp3` }], "psalmen-media": [], "psalmen-exports": [] } };
+  const state = { catalog: [{ id, filename: "PSA_001.mp3", duration: 70, title: "Psalm 1", translation: "HFA", collection: "Psalmen", themes: [], approved: false, verses: [] }], uploads: [], dispatches: [], assets: { "psalmen-audio": [{ id: 1, name: `${id}.mp3` }], "psalmen-media": [], "psalmen-exports": [] }, json: {}, deleted: [] };
   return {
     state,
     readCatalog: async () => structuredClone(state.catalog),
     writeCatalog: async (rows) => (state.catalog = rows),
     assets: async (tag) => state.assets[tag],
+    existingAssets: async (tag) => state.assets[tag] || [],
+    readJsonAsset: async (tag, name) => structuredClone(state.json[`${tag}/${name}`] ?? null),
+    writeJsonAsset: async (tag, name, data) => (state.json[`${tag}/${name}`] = data),
+    deleteAsset: async (assetId) => {
+      state.deleted.push(assetId);
+      for (const tag of Object.keys(state.assets)) state.assets[tag] = state.assets[tag].filter((a) => a.id !== assetId);
+    },
     upload: async (tag, name, data) => state.uploads.push({ tag, name, size: data.length }),
     downloadUrl: async (assetId) => `https://signed.example/${assetId}`,
     dispatch: async (workflow, inputs) => state.dispatches.push({ workflow, inputs }),
@@ -30,6 +37,7 @@ const call = (method, path, { body, raw, query = {}, withCookie = true } = {}) =
 
 beforeEach(() => {
   gh = fakeGitHub();
+  resetStockCache();
 });
 
 describe("auth", () => {
@@ -104,5 +112,53 @@ describe("render and downloads", () => {
   it("redirects audio to a signed GitHub link", async () => {
     expect(await call("GET", `audio/${id}`)).toEqual({ status: 302, location: "https://signed.example/1" });
     await expect(call("GET", `audio/${"9".repeat(24)}`)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("media library", () => {
+  const LIB = "psalmen-media/library.json";
+  it("records finished uploads with their type and keeps the response shape", async () => {
+    const name = "e".repeat(32) + ".mp3";
+    const done = await call("POST", `uploads/${name}/finish`, { body: { parts: 1, filename: "Klavier.mp3" } });
+    expect(done.json).toEqual({ id: name, name: "Klavier.mp3" });
+    expect(gh.state.json[LIB]).toEqual([{ id: name, name: "Klavier.mp3", type: "audio", uploadedAt: expect.any(String) }]);
+    await call("POST", `uploads/${name}/finish`, { body: { parts: 1, filename: "Klavier.mp3" } });
+    expect(gh.state.json[LIB]).toHaveLength(1);
+    await call("POST", `uploads/${"f".repeat(32)}.mov/finish`, { body: { parts: 1, filename: "See.mov" } });
+    expect(gh.state.json[LIB][1].type).toBe("video");
+  });
+  it("lists newest first and returns [] without a library", async () => {
+    expect((await call("GET", "library")).json).toEqual([]);
+    gh.state.json[LIB] = [{ id: "a", uploadedAt: "2026-01-01T00:00:00.000Z" }, { id: "b", uploadedAt: "2026-02-01T00:00:00.000Z" }];
+    expect((await call("GET", "library")).json.map((e) => e.id)).toEqual(["b", "a"]);
+  });
+  it("deletes the entry and its files", async () => {
+    const name = "c".repeat(32) + ".mp3";
+    gh.state.json[LIB] = [{ id: name, name: "x.mp3", type: "audio", uploadedAt: "2026-01-01" }];
+    gh.state.assets["psalmen-media"] = [{ id: 5, name }, { id: 6, name: `${name}.part000` }, { id: 7, name: "d".repeat(32) + ".mp3" }];
+    expect((await call("DELETE", `library/${name}`)).json).toEqual({ ok: true });
+    expect(gh.state.json[LIB]).toEqual([]);
+    expect(gh.state.deleted).toEqual([5, 6]);
+    await expect(call("DELETE", `library/${name}`)).rejects.toMatchObject({ status: 404 });
+    await expect(call("DELETE", "library/library.json")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("stock library", () => {
+  it("returns [] when the release or manifest is missing", async () => {
+    expect((await call("GET", "stock")).json).toEqual([]);
+  });
+  it("caches the manifest for five minutes", async () => {
+    gh.state.json["psalmen-stock/stock.json"] = [{ id: "pb-photo-1" }];
+    expect((await call("GET", "stock")).json).toEqual([{ id: "pb-photo-1" }]);
+    gh.state.json["psalmen-stock/stock.json"] = [];
+    expect((await call("GET", "stock")).json).toEqual([{ id: "pb-photo-1" }]);
+  });
+  it("redirects valid stock files only", async () => {
+    gh.state.assets["psalmen-stock"] = [{ id: 11, name: "pb-video-42.mp4" }, { id: 12, name: "pb-video-42-thumb.jpg" }];
+    expect(await call("GET", "stock/pb-video-42-thumb.jpg")).toEqual({ status: 302, location: "https://signed.example/12" });
+    await expect(call("GET", "stock/pb-photo-9.jpg")).rejects.toMatchObject({ status: 404 });
+    await expect(call("GET", "stock/stock.json")).rejects.toMatchObject({ status: 404 });
+    await expect(call("GET", "stock", { withCookie: false })).rejects.toMatchObject({ status: 401 });
   });
 });

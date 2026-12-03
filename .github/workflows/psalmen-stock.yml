@@ -1,0 +1,34 @@
+name: Psalmen-Stockbilder abgleichen
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Nur anzeigen, nichts herunterladen
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 4 1 * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: psalmen-stock
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Stockbilder und -videos von Pixabay laden
+        run: node scripts/stock-sync.mjs ${{ inputs.dry_run && '--dry-run' || '' }}

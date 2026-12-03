@@ -70,3 +70,64 @@ export function choosePsalms(rows, theme, minutes, random = Math.random) {
     key: crypto.randomUUID(), id: row.id, start: 0, end: row.duration, label: row.title,
   }));
 }
+
+const FALLBACK_THEMES = ["Ruhe", "Hoffnung"];
+
+function shuffle(items, random) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function alternateTypes(items, random) {
+  const photos = shuffle(items.filter((item) => item.type !== "video"), random);
+  const videos = shuffle(items.filter((item) => item.type === "video"), random);
+  const [first, second] = random() < 0.5 ? [photos, videos] : [videos, photos];
+  const mixed = [];
+  for (let i = 0; i < Math.max(first.length, second.length); i++) {
+    if (first[i]) mixed.push(first[i]);
+    if (second[i]) mixed.push(second[i]);
+  }
+  return mixed;
+}
+
+export function planBackgrounds(clips, stock, theme, random = Math.random) {
+  const usable = (Array.isArray(stock) ? stock : []).filter((item) => item?.id);
+  if (!clips?.length || !usable.length) return [];
+  const themesOf = (item) => (Array.isArray(item.themes) ? item.themes : []);
+  const matching = usable.filter((item) => themesOf(item).includes(theme));
+  const fallback = usable.filter((item) => !matching.includes(item) &&
+    themesOf(item).some((name) => FALLBACK_THEMES.includes(name)));
+  const rest = usable.filter((item) => !matching.includes(item) && !fallback.includes(item));
+  const plan = [];
+  while (plan.length < clips.length) {
+    const round = [matching, fallback, rest].flatMap((tier) => alternateTypes(tier, random));
+    if (round.length > 1 && round[0].id === plan.at(-1))
+      round.push(round.shift());
+    plan.push(...round.slice(0, clips.length - plan.length).map((item) => item.id));
+  }
+  return plan;
+}
+
+export function stockCredits(plan, stock) {
+  const byId = new Map((stock || []).map((item) => [item.id, item]));
+  return [...new Set(plan || [])]
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+    .map((item) => ({
+      id: item.id,
+      kind: item.type === "video" ? "Video" : "Foto",
+      author: item.author || "Unbekannt",
+      sourceUrl: item.sourceUrl || "",
+      authorUrl: item.authorUrl || "",
+    }));
+}
+
+export function creditText(plan, stock) {
+  return stockCredits(plan, stock)
+    .map((credit) => `${credit.kind}: ${credit.author} (Pixabay) ${credit.sourceUrl}`.trim())
+    .join("\n");
+}

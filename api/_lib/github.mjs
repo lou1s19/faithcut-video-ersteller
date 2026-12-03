@@ -59,6 +59,22 @@ export function createGitHub({
     return found;
   }
 
+  async function existingRelease(tag) {
+    if (releases.has(tag)) return releases.get(tag);
+    try {
+      const found = await call(`/releases/tags/${tag}`);
+      releases.set(tag, found);
+      return found;
+    } catch (error) {
+      if (error.githubStatus === 404) return null;
+      throw error;
+    }
+  }
+
+  async function existingAssets(tag) {
+    return (await existingRelease(tag)) ? assets(tag) : [];
+  }
+
   async function assets(tag) {
     const { id } = await release(tag);
     const all = [];
@@ -109,6 +125,17 @@ export function createGitHub({
     return response.json();
   }
 
+  async function readJsonAsset(tag, name) {
+    const asset = (await existingAssets(tag)).find((a) => a.name === name);
+    if (!asset) return null;
+    const response = await fetchImpl(await downloadUrl(asset.id));
+    if (!response.ok) throw new HttpError(502, `${name} konnte nicht geladen werden.`);
+    return response.json();
+  }
+
+  const writeJsonAsset = (tag, name, data) =>
+    upload(tag, name, JSON.stringify(data, null, 2), "application/json");
+
   async function writeCatalog(rows) {
     const sorted = [...rows].sort((a, b) =>
       a.title.localeCompare(b.title, "de", { numeric: true }),
@@ -146,5 +173,5 @@ export function createGitHub({
     return jobs.flatMap((job) => job.steps || []);
   }
 
-  return { call, release, assets, upload, deleteAsset, downloadUrl, readCatalog, writeCatalog, dispatch, findRun, runSteps };
+  return { call, release, assets, existingAssets, readJsonAsset, writeJsonAsset, upload, deleteAsset, downloadUrl, readCatalog, writeCatalog, dispatch, findRun, runSteps };
 }

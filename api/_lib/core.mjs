@@ -5,6 +5,9 @@ export const COLLECTIONS = ["Psalmen", "Neues Testament", "Weitere Bücher"];
 export const AUDIO_TAG = "psalmen-audio";
 export const MEDIA_TAG = "psalmen-media";
 export const EXPORT_TAG = "psalmen-exports";
+export const STOCK_TAG = "psalmen-stock";
+export const STOCK_MANIFEST = "stock.json";
+export const LIBRARY_ASSET = "library.json";
 export const CHUNK_SIZE = 4_000_000;
 export const MAX_VIDEO_SECONDS = 14_400;
 const AUDIO_EXT = /\.(mp3|wav|m4a|ogg|flac)$/i;
@@ -43,6 +46,26 @@ export const mediaExtension = (filename) => extension(filename, MEDIA_EXT);
 
 export const isAudioName = (name) => /^[a-f0-9]{24}\.[a-z0-9]+$/.test(name);
 export const isMediaName = (name) => /^[a-f0-9]{32}\.[a-z0-9]+$/.test(name);
+export const isStockId = (id) => /^pb-(photo|video)-\d+$/.test(String(id));
+export const isStockName = (name) => /^pb-(photo|video)-\d+(-thumb)?\.(jpg|mp4)$/.test(name);
+
+export function mediaType(name) {
+  if (/\.(mp3|wav|m4a|ogg|flac)$/i.test(name)) return "audio";
+  if (/\.(mp4|mov|webm)$/i.test(name)) return "video";
+  return "image";
+}
+
+export function addLibraryEntry(list, entry) {
+  const rows = Array.isArray(list) ? list : [];
+  if (rows.some((row) => row.id === entry.id)) return rows;
+  return [...rows, entry];
+}
+
+export const sortLibrary = (list) =>
+  [...(Array.isArray(list) ? list : [])].sort((a, b) =>
+    String(b.uploadedAt).localeCompare(String(a.uploadedAt)),
+  );
+
 export const tagForName = (name) => {
   if (isAudioName(name)) return AUDIO_TAG;
   if (isMediaName(name)) return MEDIA_TAG;
@@ -171,6 +194,12 @@ export function validateRender(request, rowsById) {
   for (const media of [request.background, request.music])
     if (media != null && !isMediaName(media))
       throw new HttpError(400, "Ungültige Mediendatei.");
+  const plan = request.backgroundPlan;
+  if (plan != null && (!Array.isArray(plan) || plan.length !== cleanClips.length || !plan.every(isStockId)))
+    throw new HttpError(400, "Ungültiger Bildplan.");
+  const channel = request.channel == null ? null : String(request.channel).trim();
+  if (channel != null && channel.length > 40)
+    throw new HttpError(400, "Der Kanalname darf höchstens 40 Zeichen haben.");
   if (request.background) {
     const isVideo = /\.(mp4|mov|webm)$/.test(request.background);
     if ((mode === "video") !== isVideo)
@@ -185,6 +214,8 @@ export function validateRender(request, rowsById) {
     resolution,
     volume,
     relaxation,
+    backgroundPlan: plan ?? null,
+    channel: channel || null,
     translations: Object.fromEntries(
       cleanClips.map((c) => [c.id, rowsById.get(c.id).translation]),
     ),

@@ -2,17 +2,25 @@ import React, { useState } from "react";
 import Library, { MetadataEditor } from "./Library";
 import Sequence from "./Sequence";
 import { download, time } from "./api";
-import { THEMES } from "./selection";
+import MediaStep from "./MediaStep";
+import { THEMES, creditText, stockCredits } from "./selection";
 
 export default function MobileFlow(props) {
   const {
     rows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes,
-    pick, message, setMessage, background, setBackground, music, setMusic,
+    pick, message, setMessage, background, setBackground, music,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
+    stock, plan, replan, tracks, chooseMusic, addMusic,
   } = props;
   const [advanced, setAdvanced] = useState(false);
+  const credits = creditText(plan, stock);
+  function copyCredits() {
+    navigator.clipboard?.writeText(credits)
+      .then(() => setMessage("Bildnachweise kopiert."))
+      .catch(() => setMessage("Kopieren nicht möglich. Bitte den Text markieren."));
+  }
   return <div className="app simple-studio">
     <header><span className="brand">Psalmen Studio</span><span className="header-hint">Dein ruhiges Psalmvideo</span></header>
     {message && <div className="notice" role="status">{message}<button aria-label="Meldung schließen" onClick={() => setMessage("")}>Schließen</button></div>}
@@ -28,19 +36,9 @@ export default function MobileFlow(props) {
           <button type="button" onClick={() => pick()}>Neu mischen</button></div>
         {clips.length > 0 && <p className="hint">{clips.map((clip) => clip.label).join(" · ")}</p>}
       </section>
-      <section className="panel step"><span className="step-number">2</span><h2>Hintergrund</h2>
-        <div className="background-choice">
-          <button className={!background ? "auto-background chosen" : "auto-background"} onClick={() => { setBackground(null); setMode("still"); }} aria-pressed={!background}>
-            <span className="background-swatch" aria-hidden="true" />Automatisch · ruhig und dunkel
-          </button>
-          <label className="file-button">Eigenes Bild oder Video wählen<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" onChange={(e) => {
-            const file = e.target.files[0]; if (file) { setMode(file.type.startsWith("video/") ? "video" : "still"); media(file, setBackground); }
-          }} /></label>
-        </div>
-        {background && <p className="filename">{background.name} <button onClick={() => setBackground(null)}>Entfernen</button></p>}
-      </section>
+      <MediaStep {...{ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic }} />
       <section className="panel step create-step"><span className="step-number">3</span><h2>Video erstellen</h2>
-        <p className="hint">{format === "landscape" ? "16:9" : "9:16"} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? "mit Musik" : "ohne Hintergrundmusik"}</p>
+        <p className="hint">{format === "landscape" ? "16:9" : "9:16"} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
         <button className="primary create-button" disabled={!clips.length || job?.status === "running"} onClick={render}>
           {job?.status === "running" ? "Video wird erstellt …" : "Video erstellen"}</button>
         {job && <div className="job-state" role="status"><span>{job.message}</span>
@@ -61,11 +59,15 @@ export default function MobileFlow(props) {
         </div>
         <aside className="panel settings"><h2>Bild und Ton</h2>
           <label>Darstellung<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="still">Standbild</option><option value="motion">Sanfte Bewegung</option><option value="video">Video</option></select></label>
-          <label className="file-button">Musik wählen<input type="file" accept="audio/*" onChange={(e) => media(e.target.files[0], setMusic)} /></label>
-          {music && <p className="filename">{music.name} <button onClick={() => setMusic(null)}>Entfernen</button></p>}
           <label>Musiklautstärke · {Math.round(volume * 100)} %<input type="range" min="0" max=".5" step=".01" value={volume} onChange={(e) => setVolume(Number(e.target.value))} /></label>
           <label>Seitenverhältnis<select value={format} onChange={(e) => setFormat(e.target.value)}><option value="landscape">YouTube · 16:9</option><option value="portrait">Shorts · 9:16</option></select></label>
           <label>Auflösung<select value={resolution} onChange={(e) => setResolution(e.target.value)}><option value="1080">1080p</option><option value="720">720p</option></select></label>
+          {!background && credits && <>
+            <h2>Bildnachweise</h2>
+            <p className="hint">Für die YouTube-Beschreibung.</p>
+            <ul className="credit-list">{stockCredits(plan, stock).map((credit) => <li key={credit.id}>{credit.kind}: {credit.authorUrl ? <a href={credit.authorUrl} target="_blank" rel="noreferrer">{credit.author}</a> : credit.author} (Pixabay) {credit.sourceUrl && <a href={credit.sourceUrl} target="_blank" rel="noreferrer">Quelle</a>}</li>)}</ul>
+            <button type="button" onClick={copyCredits}>Kopieren</button>
+          </>}
           <h2>Katalog</h2><button onClick={saveEditorial}>Themen und Freigaben speichern</button>
           <label className="file-button">Katalog importieren<input type="file" accept="application/json,.json" onChange={(e) => importCatalog(e.target.files[0])} /></label>
           <button onClick={() => download(rows, "psalmen.json")}>Katalog exportieren</button>

@@ -1,12 +1,30 @@
 """Renders one Psalmen-Studio export inside GitHub Actions."""
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 FPS = 25
+SAMPLE_RATE = 48000
+INTRO_SECONDS = 5
+OUTRO_SECONDS = 8
+PAUSE_SECONDS = 3
+CROSSFADE_SECONDS = 1.5
+TITLE_FADE_SECONDS = 1.5
+KEN_BURNS_ZOOM = 0.06
+CHANNEL_HANDLE = '@hoffnungaufjesus'
+STOCK_RELEASE = 'psalmen-stock'
+STOCK_ID = re.compile(r'^pb-(photo|video)-\d+$')
+TEXT_COLOR = '0xF5F0E7'
+# One lookup pass in YUV: slightly darker, less saturated, chroma nudged towards warm. Much cheaper
+# per frame than eq plus colorbalance, which matters for long looping stock videos.
+GRADE = ("lutyuv=y='val*0.92+3':u='(val-128)*0.84+125':v='(val-128)*0.84+131',"
+         'vignette=angle=PI/5')
+ENCODE = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
+          '-r', str(FPS), '-video_track_timescale', '12800']
 
 
 def size(request):
@@ -18,21 +36,182 @@ def escape_path(path):
     return str(path).replace('\\', '\\\\').replace(':', '\\:').replace("'", "\\'")
 
 
-def visual_filter(width, height, mode, has_background, title_file, subtitle_file, relaxation=False):
-    chain = f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={FPS}'
-    if mode == 'motion' and has_background:
-        chain += f",zoompan=z='1+0.00015*on':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={FPS}"
-    show = ':enable=between(t\\,0\\,4)' if relaxation else ''
-    chain += (f",drawtext=textfile='{escape_path(title_file)}':expansion=none:font=serif:fontcolor=0xF5F0E7"
-              f":fontsize={int(width * (.033 if relaxation else .04))}:line_spacing=12:x=(w-text_w)/2:y=(h-text_h)/2+h*0.25{show}"
-              ":shadowcolor=black:shadowx=2:shadowy=2")
-    chain += (f",drawtext=textfile='{escape_path(subtitle_file)}':expansion=none:font=serif:fontcolor=0xF5F0E7"
-              f":fontsize={int(width * .015)}:x=(w-text_w)/2:y=h*0.82{show}:shadowcolor=black:shadowx=2:shadowy=2")
+def background_plan(request):
+    plan = request.get('backgroundPlan')
+    if not plan:
+        return None
+    if not isinstance(plan, list) or len(plan) != len(request['clips']):
+        raise ValueError('backgroundPlan braucht genau einen Eintrag pro Abschnitt.')
+    for entry in plan:
+        if not isinstance(entry, str) or not STOCK_ID.match(entry):
+            raise ValueError(f'Ungültiger Hintergrund im backgroundPlan: {entry!r}')
+    return plan
+
+
+def stock_name(identifier):
+    return identifier + ('.mp4' if identifier.startswith('pb-video-') else '.jpg')
+
+
+def clip_background(request, work, index):
+    """Returns (path, kind) with kind in kenburns, still, video, color."""
+    plan = background_plan(request)
+    if plan:
+        name = stock_name(plan[index])
+        return work / 'stock' / name, 'video' if name.endswith('.mp4') else 'kenburns'
+    if request.get('background'):
+        kind = {'video': 'video', 'motion': 'kenburns'}.get(request.get('mode'), 'still')
+        return work / request['background'], kind
+    return None, 'color'
+
+
+def timeline(lengths, relaxing, crossfade=CROSSFADE_SECONDS):
+    """Plans video segments in frames so that crossfades never change the total length.
+
+    Each segment except the last runs `xfade` frames past the next segment's start; that overlap
+    is blended, so the sum stays at intro + readings + pauses + outro exactly as in selection.js.
+    """
+    count = len(lengths)
+    lead = INTRO_SECONDS if relaxing else 0
+    pause = PAUSE_SECONDS if relaxing else 0
+    readings, cursor = [], lead
+    for length in lengths:
+        readings.append(cursor)
+        cursor += length + pause
+    total = cursor - pause + (OUTRO_SECONDS if relaxing else 0) if count else 0
+    xfade = round((min(crossfade, pause) if relaxing else crossfade) * FPS)
+    fade = xfade / FPS
+
+    starts, kinds = [], []
+    if relaxing:
+        starts.append(0)
+        kinds.append(('intro', None))
+    for index in range(count):
+        if relaxing:
+            start = INTRO_SECONDS - fade if index == 0 else readings[index] - pause + (pause - fade) / 2
+        else:
+            start = 0 if index == 0 else readings[index] - fade / 2
+        starts.append(start)
+        kinds.append(('clip', index))
+    if relaxing:
+        starts.append(total - OUTRO_SECONDS)
+        kinds.append(('outro', None))
+
+    total_frames = round(total * FPS)
+    start_frames = [round(s * FPS) for s in starts]
+    for _ in range(2):
+        segments = []
+        for position, (kind, clip) in enumerate(kinds):
+            last = position == len(kinds) - 1
+            end = total_frames if last else start_frames[position + 1] + xfade
+            segments.append({'kind': kind, 'clip': clip, 'start': start_frames[position],
+                             'frames': end - start_frames[position],
+                             'head': xfade if position else 0, 'tail': 0 if last else xfade})
+        if all(s['frames'] - s['head'] - s['tail'] >= 1 for s in segments):
+            break
+        xfade = 0
+
+    for segment in segments:
+        offset = segment['start'] / FPS
+        seconds = segment['frames'] / FPS
+        if segment['kind'] == 'clip':
+            begin = readings[segment['clip']] - offset
+            segment['text'] = (begin, begin + lengths[segment['clip']])
+        elif segment['kind'] == 'intro':
+            segment['text'] = (0.4, min(INTRO_SECONDS, seconds))
+        else:
+            segment['text'] = (segment['head'] / FPS + 0.3, seconds - 0.6)
+    return {'total': total, 'frames': total_frames, 'xfade': xfade, 'segments': segments,
+            'readings': readings}
+
+
+def audio_pieces(lengths, relaxing):
+    pieces = []
+    for index, length in enumerate(lengths):
+        if relaxing:
+            pieces.append(('silence', INTRO_SECONDS if index == 0 else PAUSE_SECONDS))
+        pieces.append(('clip', index))
+    if relaxing and lengths:
+        pieces.append(('silence', OUTRO_SECONDS))
+    return pieces
+
+
+def fade_alpha(start, end, fade=TITLE_FADE_SECONDS):
+    fade = max(0.04, min(fade, (end - start) / 2))
+    a, b = f'{start:.3f}', f'{end:.3f}'
+    f = f'{fade:.3f}'
+    return (f"if(lt(t,{a}),0,if(lt(t,{a}+{f}),(t-{a})/{f},"
+            f"if(lt(t,{b}-{f}),1,if(lt(t,{b}),({b}-t)/{f},0))))")
+
+
+def drawtext(text_file, font, fontsize, color, y, shadow, alpha=None, window=None):
+    chain = (f"drawtext=textfile='{escape_path(text_file)}':expansion=none:font={font}:fontcolor={color}"
+             f":fontsize={fontsize}:line_spacing={max(4, fontsize // 4)}:x=(w-text_w)/2:y={y}:{shadow}")
+    if alpha:
+        chain += f":alpha='{alpha}'"
+    if window:
+        chain += f":enable='between(t,{window[0]:.3f},{window[1]:.3f})'"
     return chain
 
 
-def subtitle(translation):
-    return 'Hoffnung für alle' if translation == 'HFA' else translation
+def base_filter(kind, width, height, frames):
+    """Photos are graded once as a single frame and only then animated or repeated."""
+    if kind == 'kenburns':
+        # zoompan crops at whole input pixels; working at 3x size keeps that rounding below a third
+        # of an output pixel, so the slow zoom does not shake. Lanczos keeps small stock photos sharp.
+        big_w, big_h = width * 3, height * 3
+        zoom = f'1+{KEN_BURNS_ZOOM}*on/{max(frames - 1, 1)}'
+        return (f'scale={big_w}:{big_h}:force_original_aspect_ratio=increase:flags=lanczos,'
+                f'crop={big_w}:{big_h},setsar=1,{GRADE},'
+                f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={width}x{height}:fps={FPS}")
+    cover = (f'scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,'
+             f'crop={width}:{height},setsar=1')
+    if kind == 'still':
+        return f'{cover},{GRADE},loop=loop=-1:size=1,setpts=N/{FPS}/TB'
+    if kind == 'video':
+        return f'{cover},fps={FPS},{GRADE}'
+    return f'{cover},fps={FPS}'
+
+
+def segment_filter(width, height, kind, segment, title_file, handle_file, card, relaxing):
+    frames = segment['frames']
+    seconds = frames / FPS
+    chain = base_filter(kind, width, height, frames) + f',trim=end_frame={frames},setpts=PTS-STARTPTS'
+    window = segment['text']
+    if card:
+        size_text, y = int(width * .036), '(h-text_h)/2'
+    else:
+        size_text, y = int(width * .031), '(h-text_h)/2+h*0.25'
+    chain += ',' + drawtext(title_file, 'serif', size_text, TEXT_COLOR, y,
+                            'shadowcolor=black@0.55:shadowx=0:shadowy=2',
+                            fade_alpha(*window), (window[0], window[1]))
+    chain += ',' + drawtext(handle_file, 'sans', max(10, int(width * .014)), f'{TEXT_COLOR}@0.7',
+                            'h*0.92-text_h/2', 'shadowcolor=black@0.35:shadowx=1:shadowy=1')
+    if relaxing and segment['kind'] == 'intro':
+        chain += ',fade=t=in:st=0:d=1.5'
+    if relaxing and segment['kind'] == 'outro':
+        chain += f',fade=t=out:st={max(0, seconds - 2.5):.3f}:d=2.5'
+    return chain + ',format=yuv420p'
+
+
+def source_input(kind, path, seconds, width, height):
+    duration = f'{seconds + 1:.3f}'
+    if kind in ('kenburns', 'still'):
+        return ['-i', str(path)]
+    if kind == 'video':
+        return ['-stream_loop', '-1', '-t', duration, '-i', str(path)]
+    return ['-f', 'lavfi', '-t', duration, '-i', f'color=c=0x181818:s={width}x{height}:r={FPS}']
+
+
+def split_outputs(segment):
+    """Head and tail are the frames that get blended with the neighbours, body is copied as is."""
+    frames, head, tail = segment['frames'], segment['head'], segment['tail']
+    parts = []
+    if head:
+        parts.append(('head', 0, head))
+    parts.append(('body', head, frames - tail))
+    if tail:
+        parts.append(('tail', frames - tail, frames))
+    return parts
 
 
 def ffmpeg(args):
@@ -42,70 +221,107 @@ def ffmpeg(args):
         raise RuntimeError(result.stderr[-2000:])
 
 
-def clip_inputs(request, clip, work, width, height):
-    background = work / request['background'] if request.get('background') else None
-    if background:
-        loop = ['-stream_loop', '-1'] if request['mode'] == 'video' else ['-loop', '1']
-        video = [*loop, '-i', str(background)]
+def probe_duration(path):
+    result = subprocess.run([os.environ.get('FFPROBE_PATH', 'ffprobe'), '-v', 'error', '-show_entries',
+                             'format=duration', '-of', 'csv=p=0', str(path)], capture_output=True, text=True)
+    return float(result.stdout.strip() or 0)
+
+
+def render_segment(request, work, width, height, segment, relaxing, handle_file, name):
+    clips = request['clips']
+    if segment['kind'] == 'clip':
+        index = segment['clip']
+        label = '\n'.join(textwrap.wrap(clips[index]['label'], width=28))
     else:
-        video = ['-f', 'lavfi', '-i', f'color=c=0x181818:s={width}x{height}:r={FPS}']
-    audio = ['-ss', str(clip['start']), '-t', str(clip['end'] - clip['start']), '-i', str(work / 'audio' / clip['id'])]
-    return [*video, *audio]
+        index = 0 if segment['kind'] == 'intro' else len(clips) - 1
+        label = 'Entspannen mit den Psalmen' if segment['kind'] == 'intro' else 'Gott ist bei dir'
+    title_file = work / f'{name}-title.txt'
+    title_file.write_text(label, encoding='utf-8')
+    path, kind = clip_background(request, work, index)
+    chain = segment_filter(width, height, kind, segment, title_file, handle_file,
+                           segment['kind'] != 'clip', relaxing)
+    parts = split_outputs(segment)
+    graph = f'[0:v]{chain},split={len(parts)}' + ''.join(f'[s{i}]' for i in range(len(parts)))
+    outputs, files = [], {}
+    for i, (part, first, end) in enumerate(parts):
+        graph += f';[s{i}]trim=start_frame={first}:end_frame={end},setpts=PTS-STARTPTS[o{i}]'
+        files[part] = work / f'{name}-{part}.mp4'
+        outputs += ['-map', f'[o{i}]', *ENCODE, str(files[part])]
+    ffmpeg([*source_input(kind, path, segment['frames'] / FPS, width, height), '-filter_complex', graph, *outputs])
+    return files
 
 
-def render_card(work, width, height, label, seconds, name):
-    title = work / f'{name}-title.txt'
-    title.write_text(label, encoding='utf-8')
-    part = work / f'{name}.mp4'
-    chain = (f"drawtext=textfile='{escape_path(title)}':expansion=none:font=serif:"
-             f"fontcolor=0xF5F0E7:fontsize={int(width * .038)}:"
-             "x=(w-text_w)/2:y=(h-text_h)/2:shadowcolor=black:shadowx=2:shadowy=2")
-    ffmpeg(['-f', 'lavfi', '-i', f'color=c=0x181818:s={width}x{height}:r={FPS}',
-            '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-vf', chain,
-            '-t', str(seconds), '-c:v', 'libx264', '-preset', 'veryfast',
-            '-tune', 'stillimage', '-crf', '22', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-ar', '48000', '-ac', '2', str(part)])
-    return part
+def render_crossfade(tail, head, frames, target):
+    graph = (f'[0:v]settb=AVTB,fps={FPS}[a];[1:v]settb=AVTB,fps={FPS}[b];'
+             f'[a][b]xfade=transition=fade:duration={frames / FPS:.3f}:offset=0,trim=end_frame={frames}[v]')
+    ffmpeg(['-i', str(tail), '-i', str(head), '-filter_complex', graph, '-map', '[v]', *ENCODE, str(target)])
+
+
+def render_audio(request, work, lengths, relaxing):
+    pieces = []
+    for number, (kind, value) in enumerate(audio_pieces(lengths, relaxing)):
+        target = work / f'audio-{number}.wav'
+        seconds = value if kind == 'silence' else lengths[value]
+        samples = round(seconds * SAMPLE_RATE)
+        if kind == 'silence':
+            source = ['-f', 'lavfi', '-i', f'anullsrc=r={SAMPLE_RATE}:cl=stereo']
+        else:
+            clip = request['clips'][value]
+            source = ['-ss', str(clip['start']), '-t', str(lengths[value]), '-i', str(work / 'audio' / clip['id'])]
+        ffmpeg([*source, '-vn', '-af', f'aresample={SAMPLE_RATE},apad,atrim=end_sample={samples}',
+                '-ar', str(SAMPLE_RATE), '-ac', '2', '-c:a', 'pcm_s16le', str(target)])
+        pieces.append(target)
+    listing = work / 'audio.txt'
+    listing.write_text('\n'.join(f"file '{p.resolve()}'" for p in pieces))
+    combined = work / 'speech.wav'
+    ffmpeg(['-f', 'concat', '-safe', '0', '-i', str(listing), '-c', 'copy', str(combined)])
+    return combined
+
+
+def music_filter(volume, total):
+    fade_out = max(0.0, total - 4)
+    return (f'[2:a]aresample={SAMPLE_RATE},volume={volume},afade=t=in:st=0:d=3,'
+            f'afade=t=out:st={fade_out:.3f}:d=4[music];'
+            '[1:a][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,'
+            'alimiter=limit=0.95[a]')
 
 
 def render(request, work, output):
     width, height = size(request)
-    parts = []
-    total = len(request['clips'])
-    relaxing = request.get('relaxation', False)
-    if relaxing:
-        parts.append(render_card(work, width, height, 'Entspannen mit den Psalmen', 5, 'intro'))
-    for index, clip in enumerate(request['clips']):
-        length = clip['end'] - clip['start']
-        title_file = work / f'title-{index}.txt'
-        title_file.write_text('\n'.join(textwrap.wrap(clip['label'], width=28)))
-        subtitle_file = work / f'subtitle-{index}.txt'
-        subtitle_file.write_text(subtitle(request['translations'][clip['id']]))
-        chain = visual_filter(width, height, request['mode'], bool(request.get('background')), title_file, subtitle_file, relaxing)
-        pause = 3 if relaxing and index < total - 1 else 0
-        if pause:
-            chain += f',tpad=stop_mode=clone:stop_duration={pause}'
-        part = work / f'part-{index}.mp4'
-        ffmpeg([*clip_inputs(request, clip, work, width, height), '-map', '0:v:0', '-map', '1:a:0', '-vf', chain,
-                '-af', 'apad', '-t', str(length + pause), '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage',
-                '-crf', '22', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000', '-ac', '2', str(part)])
-        parts.append(part)
-        print(f'Abschnitt {index + 1} von {total} fertig', flush=True)
-    if relaxing:
-        parts.append(render_card(work, width, height, 'Gott ist bei dir', 8, 'outro'))
+    relaxing = bool(request.get('relaxation', False))
+    lengths = [clip['end'] - clip['start'] for clip in request['clips']]
+    plan = timeline(lengths, relaxing)
+    handle_file = work / 'handle.txt'
+    handle_file.write_text(request.get('channel') or CHANNEL_HANDLE, encoding='utf-8')
+
+    segments = plan['segments']
+    rendered = []
+    for position, segment in enumerate(segments):
+        rendered.append(render_segment(request, work, width, height, segment, relaxing, handle_file, f'seg-{position}'))
+        print(f'Abschnitt {position + 1} von {len(segments)} fertig', flush=True)
+
+    sequence = []
+    for position, files in enumerate(rendered):
+        if 'head' in files:
+            blend = work / f'xfade-{position}.mp4'
+            render_crossfade(rendered[position - 1]['tail'], files['head'], plan['xfade'], blend)
+            sequence.append(blend)
+        sequence.append(files['body'])
     listing = work / 'concat.txt'
-    listing.write_text('\n'.join(f"file '{part}'" for part in parts))
-    combined = work / 'combined.mp4'
-    ffmpeg(['-f', 'concat', '-safe', '0', '-i', str(listing), '-c', 'copy', str(combined)])
+    listing.write_text('\n'.join(f"file '{part.resolve()}'" for part in sequence))
+
+    speech = render_audio(request, work, lengths, relaxing)
+    args = ['-f', 'concat', '-safe', '0', '-i', str(listing), '-i', str(speech)]
     if request.get('music'):
-        duration = sum(c['end'] - c['start'] for c in request['clips']) + (13 + max(0, total - 1) * 3 if relaxing else 0)
-        fade = f',afade=t=in:st=0:d=2,afade=t=out:st={max(0, duration - 3)}:d=3' if relaxing else ''
-        mix = (f"[1:a]volume={request['volume']}{fade}[music];[0:a][music]amix=inputs=2:duration=first:normalize=0,"
-               "alimiter=limit=0.95[a]")
-        ffmpeg(['-i', str(combined), '-stream_loop', '-1', '-i', str(work / request['music']), '-filter_complex', mix,
-                '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-movflags', '+faststart', str(output)])
+        args += ['-stream_loop', '-1', '-i', str(work / request['music']),
+                 '-filter_complex', music_filter(request['volume'], plan['total']), '-map', '0:v', '-map', '[a]']
     else:
-        ffmpeg(['-i', str(combined), '-c', 'copy', '-movflags', '+faststart', str(output)])
+        args += ['-map', '0:v', '-map', '1:a']
+    ffmpeg([*args, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(output)])
+    actual = probe_duration(output)
+    print(f'Videolänge {actual:.2f} s, geplant {plan["total"]:.2f} s', flush=True)
+    if abs(actual - plan['total']) > 0.5:
+        print(f'::warning::Videolänge weicht um {actual - plan["total"]:.2f} s ab', flush=True)
 
 
 def assemble(folder, name, target):
@@ -136,7 +352,14 @@ def fetch_inputs(request, work):
         if len(names) != 1:
             raise RuntimeError(f'Aufnahme {identifier} nicht eindeutig im Speicher.')
         assemble(incoming, names.pop(), work / 'audio' / identifier)
-    for key in ('background', 'music'):
+    plan = background_plan(request)
+    if plan:
+        (work / 'stock').mkdir(parents=True, exist_ok=True)
+        for name in sorted({stock_name(entry) for entry in plan}):
+            download(STOCK_RELEASE, name + '*', incoming)
+            assemble(incoming, name, work / 'stock' / name)
+    keys = ('music',) if plan else ('background', 'music')
+    for key in keys:
         if request.get(key):
             download('psalmen-media', request[key] + '*', incoming)
             assemble(incoming, request[key], work / request[key])
@@ -152,4 +375,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

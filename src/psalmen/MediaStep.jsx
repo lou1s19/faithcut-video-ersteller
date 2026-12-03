@@ -1,0 +1,79 @@
+import React, { useEffect, useRef, useState } from "react";
+
+const thumbUrl = (item) => "/api/psalmen/stock/" + encodeURIComponent(item.thumb);
+
+function BackgroundStrip({ plan, stock, replan }) {
+  const byId = new Map(stock.map((item) => [item.id, item]));
+  const items = plan.map((id) => byId.get(id)).filter(Boolean);
+  if (!items.length) return null;
+  return <>
+    <div className="stock-strip" aria-label="Geplante Hintergründe">
+      {items.map((item, index) => <span key={index} className={item.type === "video" ? "stock-thumb is-video" : "stock-thumb"}>
+        <img src={thumbUrl(item)} alt="" loading="lazy" decoding="async" width="96" height="54" />
+      </span>)}
+    </div>
+    <div className="stock-actions">
+      <a className="stock-source" href="https://pixabay.com" target="_blank" rel="noreferrer">Bilder: Pixabay</a>
+      <button type="button" onClick={replan}>Andere Bilder</button>
+    </div>
+  </>;
+}
+
+function MusicList({ tracks, music, chooseMusic, addMusic }) {
+  const player = useRef(null);
+  const [playing, setPlaying] = useState(null);
+  useEffect(() => () => player.current?.pause(), []);
+  function preview(track) {
+    if (!player.current) {
+      player.current = new Audio();
+      player.current.onended = () => setPlaying(null);
+    }
+    if (playing === track.id) {
+      player.current.pause();
+      setPlaying(null);
+      return;
+    }
+    player.current.src = "/api/psalmen/media/" + encodeURIComponent(track.id);
+    player.current.play().then(() => setPlaying(track.id)).catch(() => setPlaying(null));
+  }
+  return <div className="music-list" role="radiogroup" aria-label="Musik wählen">
+    <button type="button" role="radio" aria-checked={!music} className={!music ? "music-row chosen" : "music-row"} onClick={() => chooseMusic(null)}>
+      <span className="music-name">Ohne Musik</span>
+    </button>
+    {tracks.map((track) => {
+      const selected = music?.id === track.id;
+      return <div key={track.id} className={selected ? "music-row chosen" : "music-row"}>
+        <button type="button" role="radio" aria-checked={selected} className="music-pick" onClick={() => chooseMusic(track)}>
+          <span className="music-name">{track.name}</span>
+        </button>
+        <button type="button" className="music-play" aria-label={(playing === track.id ? "Anhören stoppen: " : "Anhören: ") + track.name} onClick={() => preview(track)}>
+          <span className={playing === track.id ? "icon-pause" : "icon-play"} aria-hidden="true" />
+        </button>
+      </div>;
+    })}
+    <label className="file-button music-row music-add">Musik hinzufügen
+      <input type="file" accept="audio/*,.mp3,.m4a,.wav" onChange={(e) => { addMusic(e.target.files[0]); e.target.value = ""; }} />
+    </label>
+  </div>;
+}
+
+export default function MediaStep({ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic }) {
+  return <section className="panel step"><span className="step-number">2</span><h2>Bild und Musik</h2>
+    <h3 className="step-subhead">Hintergrund</h3>
+    <div className="background-choice">
+      <button type="button" className={!background ? "auto-background chosen" : "auto-background"} onClick={() => { setBackground(null); setMode("still"); }} aria-pressed={!background}>
+        Automatisch zum Thema
+      </button>
+      <label className="file-button">Eigenes Bild oder Video<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" onChange={(e) => {
+        const file = e.target.files[0]; if (file) { setMode(file.type.startsWith("video/") ? "video" : "still"); media(file, setBackground); }
+      }} /></label>
+    </div>
+    {background
+      ? <p className="filename">{background.name} <button type="button" onClick={() => setBackground(null)}>Entfernen</button></p>
+      : stock.length
+        ? <BackgroundStrip plan={plan} stock={stock} replan={replan} />
+        : <p className="hint">Naturbilder werden noch geladen. Bis dahin bekommt das Video einen ruhigen, dunklen Hintergrund.</p>}
+    <h3 className="step-subhead">Musik</h3>
+    <MusicList tracks={tracks} music={music} chooseMusic={chooseMusic} addMusic={addMusic} />
+  </section>;
+}
