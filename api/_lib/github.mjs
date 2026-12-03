@@ -1,6 +1,18 @@
-import { HttpError, catalogAssetName, newestCatalogAsset, AUDIO_TAG } from "./core.mjs";
+import {
+  HttpError,
+  catalogAssetName,
+  newestCatalogAsset,
+  libraryAssetName,
+  libraryAssets,
+  libraryFromAssets,
+  AUDIO_TAG,
+  MEDIA_TAG,
+} from "./core.mjs";
 
 const API = "https://api.github.com";
+const ASSET_CACHE_MS = 5 * 60_000;
+const assetCache = new Map();
+export const resetAssetCache = () => assetCache.clear();
 
 export function createGitHub({
   token = process.env.GITHUB_TOKEN,
@@ -83,11 +95,19 @@ export function createGitHub({
       all.push(...batch);
       if (batch.length < 100) break;
     }
+    assetCache.set(`${repo}/${tag}`, { at: Date.now(), list: all });
     return all;
+  }
+
+  async function cachedAssets(tag) {
+    const hit = assetCache.get(`${repo}/${tag}`);
+    if (hit && Date.now() - hit.at < ASSET_CACHE_MS) return hit.list;
+    return existingAssets(tag);
   }
 
   async function deleteAsset(assetId) {
     await call(`/releases/assets/${assetId}`, { method: "DELETE" });
+    for (const key of assetCache.keys()) if (key.startsWith(`${repo}/`)) assetCache.delete(key);
   }
 
   async function upload(tag, name, body, contentType = "application/octet-stream") {
@@ -103,6 +123,8 @@ export function createGitHub({
       if (!existing) throw error;
       await deleteAsset(existing.id);
       return send();
+    } finally {
+      assetCache.delete(`${repo}/${tag}`);
     }
   }
 
@@ -112,6 +134,8 @@ export function createGitHub({
       redirect: "manual",
       headers: { Accept: "application/octet-stream" },
     });
+    if (response.status === 404)
+      throw Object.assign(new HttpError(404, "Datei fehlt."), { githubStatus: 404 });
     const location = response.headers.get("location");
     if (!location) throw new HttpError(502, "GitHub liefert keinen Download-Link.");
     return location;
@@ -133,8 +157,39 @@ export function createGitHub({
     return response.json();
   }
 
-  const writeJsonAsset = (tag, name, data) =>
-    upload(tag, name, JSON.stringify(data, null, 2), "application/json");
+  // Reads fall back to the asset list again instead of to an empty library:
+  // a concurrent writer may have deleted the version listed a moment ago.
+  async function readLibrary() {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const all = await existingAssets(MEDIA_TAG);
+      const [newest] = libraryAssets(all);
+      if (!newest) return libraryFromAssets(all);
+      let response;
+      try {
+        response = await fetchImpl(await downloadUrl(newest.id));
+      } catch (error) {
+        if (error.githubStatus === 404) continue;
+        throw error;
+      }
+      if (response.ok) return response.json();
+      if (response.status !== 404) break;
+    }
+    throw new HttpError(502, "Mediathek konnte nicht geladen werden.");
+  }
+
+  async function writeLibrary(list) {
+    const created = await upload(
+      MEDIA_TAG,
+      libraryAssetName(),
+      JSON.stringify(list, null, 2),
+      "application/json",
+    );
+    const stale = libraryAssets(await assets(MEDIA_TAG))
+      .slice(2)
+      .filter((asset) => asset.id !== created.id);
+    for (const asset of stale) await deleteAsset(asset.id);
+    return list;
+  }
 
   async function writeCatalog(rows) {
     const sorted = [...rows].sort((a, b) =>
@@ -173,5 +228,5 @@ export function createGitHub({
     return jobs.flatMap((job) => job.steps || []);
   }
 
-  return { call, release, assets, existingAssets, readJsonAsset, writeJsonAsset, upload, deleteAsset, downloadUrl, readCatalog, writeCatalog, dispatch, findRun, runSteps };
+  return { call, release, assets, existingAssets, cachedAssets, readJsonAsset, readLibrary, writeLibrary, upload, deleteAsset, downloadUrl, readCatalog, writeCatalog, dispatch, findRun, runSteps };
 }

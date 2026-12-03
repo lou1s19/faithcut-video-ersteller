@@ -81,7 +81,7 @@ class BackgroundTest(unittest.TestCase):
         request = {'clips': clips(3, 4), 'backgroundPlan': ['pb-photo-12', 'pb-video-9']}
         self.assertEqual(r.background_plan(request), ['pb-photo-12', 'pb-video-9'])
         for bad in (['pb-photo-1'], ['pb-photo-1', 'px-photo-2'], ['pb-photo-1', 'pb-video-1.mp4'],
-                    ['pb-photo-1', '../x'], 'pb-photo-1'):
+                    ['pb-photo-1', '../x'], ['pb-photo-1', 'pb-photo-2\n'], 'pb-photo-1'):
             with self.assertRaises(ValueError):
                 r.background_plan({'clips': clips(3, 4), 'backgroundPlan': bad})
         self.assertIsNone(r.background_plan({'clips': clips(3)}))

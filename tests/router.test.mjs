@@ -14,8 +14,10 @@ function fakeGitHub() {
     writeCatalog: async (rows) => (state.catalog = rows),
     assets: async (tag) => state.assets[tag],
     existingAssets: async (tag) => state.assets[tag] || [],
+    cachedAssets: async (tag) => state.assets[tag] || [],
+    readLibrary: async () => structuredClone(state.json["psalmen-media/library.json"] ?? []),
+    writeLibrary: async (list) => (state.json["psalmen-media/library.json"] = list),
     readJsonAsset: async (tag, name) => structuredClone(state.json[`${tag}/${name}`] ?? null),
-    writeJsonAsset: async (tag, name, data) => (state.json[`${tag}/${name}`] = data),
     deleteAsset: async (assetId) => {
       state.deleted.push(assetId);
       for (const tag of Object.keys(state.assets)) state.assets[tag] = state.assets[tag].filter((a) => a.id !== assetId);
@@ -104,6 +106,24 @@ describe("render and downloads", () => {
     expect(workflow).toBe("psalmen-render.yml");
     expect(JSON.parse(inputs.request).translations[id]).toBe("HFA");
   });
+  it("rejects background plans with ids missing from the stock manifest", async () => {
+    gh.state.json["psalmen-stock/stock.json"] = [{ id: "pb-photo-1" }];
+    const body = (plan) => ({ body: { clips: [{ id, start: 0, end: 70, label: "Psalm 1" }], backgroundPlan: plan } });
+    await expect(call("POST", "render", body(["pb-photo-2"]))).rejects.toMatchObject({
+      status: 400,
+      message: "Hintergrundbild nicht gefunden, bitte „Andere Bilder“ tippen.",
+    });
+    expect(gh.state.dispatches).toHaveLength(0);
+    await call("POST", "render", body(["pb-photo-1"]));
+    expect(JSON.parse(gh.state.dispatches[0].inputs.request).backgroundPlan).toEqual(["pb-photo-1"]);
+  });
+  it("reloads a cached stock manifest before rejecting a new id", async () => {
+    gh.state.json["psalmen-stock/stock.json"] = [{ id: "pb-photo-1" }];
+    await call("GET", "stock");
+    gh.state.json["psalmen-stock/stock.json"] = [{ id: "pb-photo-1" }, { id: "pb-video-5" }];
+    await call("POST", "render", { body: { clips: [{ id, start: 0, end: 70, label: "Psalm 1" }], backgroundPlan: ["pb-video-5"] } });
+    expect(gh.state.dispatches).toHaveLength(1);
+  });
   it("links finished jobs to the export download", async () => {
     const job = "f".repeat(32);
     const result = await call("GET", `jobs/${job}`);
@@ -154,9 +174,14 @@ describe("stock library", () => {
     gh.state.json["psalmen-stock/stock.json"] = [];
     expect((await call("GET", "stock")).json).toEqual([{ id: "pb-photo-1" }]);
   });
+  it("falls back to a fresh asset list when the cached one misses a file", async () => {
+    gh.cachedAssets = async () => [];
+    gh.state.assets["psalmen-stock"] = [{ id: 13, name: "pb-photo-7.jpg" }];
+    expect((await call("GET", "stock/pb-photo-7.jpg")).location).toBe("https://signed.example/13");
+  });
   it("redirects valid stock files only", async () => {
     gh.state.assets["psalmen-stock"] = [{ id: 11, name: "pb-video-42.mp4" }, { id: 12, name: "pb-video-42-thumb.jpg" }];
-    expect(await call("GET", "stock/pb-video-42-thumb.jpg")).toEqual({ status: 302, location: "https://signed.example/12" });
+    expect(await call("GET", "stock/pb-video-42-thumb.jpg")).toEqual({ status: 302, location: "https://signed.example/12", cacheControl: "private, max-age=300" });
     await expect(call("GET", "stock/pb-photo-9.jpg")).rejects.toMatchObject({ status: 404 });
     await expect(call("GET", "stock/stock.json")).rejects.toMatchObject({ status: 404 });
     await expect(call("GET", "stock", { withCookie: false })).rejects.toMatchObject({ status: 401 });

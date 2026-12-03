@@ -5,7 +5,6 @@ import {
   COLLECTIONS,
   EXPORT_TAG,
   HttpError,
-  LIBRARY_ASSET,
   MAX_VIDEO_SECONDS,
   MEDIA_TAG,
   STOCK_MANIFEST,
@@ -40,6 +39,14 @@ let stockCache = null;
 export const resetStockCache = () => {
   stockCache = null;
 };
+
+async function stockList(gh, fresh = false) {
+  if (!fresh && stockCache && Date.now() - stockCache.at < STOCK_CACHE_MS) return stockCache.list;
+  const manifest = await gh.readJsonAsset(STOCK_TAG, STOCK_MANIFEST);
+  const list = Array.isArray(manifest) ? manifest : [];
+  stockCache = { at: Date.now(), list };
+  return list;
+}
 
 const ok = (json, status = 200) => ({ status, json });
 const redirect = (location) => ({ status: 302, location });
@@ -118,13 +125,13 @@ export async function route(request, { github, password }) {
     if (parts > 1) await gh.dispatch(MERGE_WORKFLOW, { tag, name: second });
     if (tag !== AUDIO_TAG) {
       const media = { id: second, name: String(body.filename || second).slice(0, 120) };
-      const library = await gh.readJsonAsset(MEDIA_TAG, LIBRARY_ASSET);
+      const library = await gh.readLibrary();
       const next = addLibraryEntry(library, {
         ...media,
         type: mediaType(second),
         uploadedAt: new Date().toISOString(),
       });
-      if (next !== library) await gh.writeJsonAsset(MEDIA_TAG, LIBRARY_ASSET, next);
+      if (next !== library) await gh.writeLibrary(next);
       return ok(media);
     }
     const duration = Number(body.duration);
@@ -168,40 +175,42 @@ export async function route(request, { github, password }) {
   }
 
   if (first === "library" && !second && method === "GET")
-    return ok(sortLibrary(await gh.readJsonAsset(MEDIA_TAG, LIBRARY_ASSET)));
+    return ok(sortLibrary(await gh.readLibrary()));
 
   if (first === "library" && second && method === "DELETE") {
     if (!isMediaName(second)) throw new HttpError(404, "Mediendatei fehlt.");
-    const library = (await gh.readJsonAsset(MEDIA_TAG, LIBRARY_ASSET)) || [];
+    const library = await gh.readLibrary();
     const files = (await gh.assets(MEDIA_TAG)).filter(
       (a) => a.name === second || a.name.startsWith(`${second}.part`),
     );
     const rest = library.filter((entry) => entry.id !== second);
     if (rest.length === library.length && !files.length)
       throw new HttpError(404, "Mediendatei fehlt.");
-    if (rest.length !== library.length) await gh.writeJsonAsset(MEDIA_TAG, LIBRARY_ASSET, rest);
+    if (rest.length !== library.length) await gh.writeLibrary(rest);
     for (const file of files) await gh.deleteAsset(file.id);
     return ok({ ok: true });
   }
 
-  if (first === "stock" && !second && method === "GET") {
-    if (stockCache && Date.now() - stockCache.at < STOCK_CACHE_MS) return ok(stockCache.list);
-    const manifest = await gh.readJsonAsset(STOCK_TAG, STOCK_MANIFEST);
-    const list = Array.isArray(manifest) ? manifest : [];
-    stockCache = { at: Date.now(), list };
-    return ok(list);
-  }
+  if (first === "stock" && !second && method === "GET") return ok(await stockList(gh));
 
   if (first === "stock" && second && method === "GET") {
     if (!isStockName(second)) throw new HttpError(404, "Stockdatei fehlt.");
-    const asset = (await gh.existingAssets(STOCK_TAG)).find((a) => a.name === second);
+    const find = (list) => list.find((a) => a.name === second);
+    const asset = find(await gh.cachedAssets(STOCK_TAG)) || find(await gh.existingAssets(STOCK_TAG));
     if (!asset) throw new HttpError(404, "Stockdatei fehlt.");
-    return redirect(await gh.downloadUrl(asset.id));
+    return { ...redirect(await gh.downloadUrl(asset.id)), cacheControl: "private, max-age=300" };
   }
 
   if (first === "render" && method === "POST") {
     const rows = await gh.readCatalog();
     const clean = validateRender(await request.json(), new Map(rows.map((r) => [r.id, r])));
+    if (clean.backgroundPlan) {
+      const known = async (fresh) => new Set((await stockList(gh, fresh)).map((entry) => entry?.id));
+      let ids = await known(false);
+      if (!clean.backgroundPlan.every((id) => ids.has(id))) ids = await known(true);
+      if (!clean.backgroundPlan.every((id) => ids.has(id)))
+        throw new HttpError(400, "Hintergrundbild nicht gefunden, bitte „Andere Bilder“ tippen.");
+    }
     const job = crypto.randomBytes(16).toString("hex");
     const payload = JSON.stringify(clean);
     if (payload.length > 60_000) throw new HttpError(400, "Zu viele Abschnitte für einen Export.");

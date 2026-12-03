@@ -3,7 +3,8 @@
 ## 2026-12-04 (2)
 - Schritt 2 „Bild und Musik“: Musikliste mit Probehören (library.json im Release psalmen-media), automatische Naturbilder/-videos je Psalm von Pixabay (Release psalmen-stock, Sync `scripts/stock-sync.mjs`, Workflow psalmen-stock.yml monatlich, Secret PIXABAY_API_KEY, Sicherung in ~/.secrets/pixabay-api-key.txt). Pexels gibt keine neuen API-Schlüssel aus.
 - Render: „Hoffnung für alle“ entfernt, unten „@hoffnungaufjesus“, Psalmtitel blendet ein/aus über die ganze Lesung, Überblendungen in den Pausen, einheitlicher Farblook, Ken-Burns für Fotos, Musik-Fades. Probevideo auf GitHub Actions: Länge exakt (114,01 s).
-- Offen: Musik-Lauf mit echter Datei testen, library.json kann bei gleichzeitigen Uploads einen Eintrag verlieren.
+- Review-Funde behoben: Bibliothek als versionierte library-<ts>.json (nie mehr leer überschrieben, Altbestand wird nachgetragen), backgroundPlan gegen stock.json geprüft, Asset-Liste 5 min zwischengespeichert, Kanalname ohne Steuerzeichen.
+- Offen: Musik-Lauf mit echter Datei testen; Tests für stock-sync main() und PsalmenStudio-Ablauf; Renderzeit des Ken-Burns bei langen Videos messen.
 
 ## 2026-12-04
 - Handy-Ablauf in 3 Schritten (Thema und Länge, Hintergrund, Video erstellen), Rest unter „Mehr Optionen“. Themen für alle 150 Psalmen in `src/psalmen/themes.json`, Vorgabe in `PSALMEN-STUDIO-VORGABE.md`.

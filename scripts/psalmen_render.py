@@ -17,7 +17,7 @@ TITLE_FADE_SECONDS = 1.5
 KEN_BURNS_ZOOM = 0.06
 CHANNEL_HANDLE = '@hoffnungaufjesus'
 STOCK_RELEASE = 'psalmen-stock'
-STOCK_ID = re.compile(r'^pb-(photo|video)-\d+$')
+STOCK_ID = re.compile(r'pb-(photo|video)-\d+')
 TEXT_COLOR = '0xF5F0E7'
 # One lookup pass in YUV: slightly darker, less saturated, chroma nudged towards warm. Much cheaper
 # per frame than eq plus colorbalance, which matters for long looping stock videos.
@@ -43,7 +43,7 @@ def background_plan(request):
     if not isinstance(plan, list) or len(plan) != len(request['clips']):
         raise ValueError('backgroundPlan braucht genau einen Eintrag pro Abschnitt.')
     for entry in plan:
-        if not isinstance(entry, str) or not STOCK_ID.match(entry):
+        if not isinstance(entry, str) or not STOCK_ID.fullmatch(entry):
             raise ValueError(f'Ungültiger Hintergrund im backgroundPlan: {entry!r}')
     return plan
 

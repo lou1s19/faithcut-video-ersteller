@@ -44,7 +44,7 @@ export default async function handler(req, res) {
       { github: () => createGitHub(), password: process.env.PSALMEN_PASSWORD },
     );
     if (result.cookie) res.setHeader("Set-Cookie", result.cookie);
-    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Cache-Control", result.cacheControl || "no-store");
     if (result.location) {
       res.statusCode = 302;
       res.setHeader("Location", result.location);

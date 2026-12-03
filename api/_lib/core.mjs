@@ -89,6 +89,29 @@ export function newestCatalogAsset(assets) {
     .sort((a, b) => Number(b.name.slice(8, -5)) - Number(a.name.slice(8, -5)))[0];
 }
 
+export const libraryAssetName = (now = Date.now()) => `library-${now}.json`;
+
+const libraryVersion = (asset) => {
+  const match = /^library-(\d+)\.json$/.exec(asset.name);
+  if (match) return Number(match[1]);
+  return asset.name === LIBRARY_ASSET ? 0 : null;
+};
+
+export const libraryAssets = (assets) =>
+  assets
+    .filter((asset) => libraryVersion(asset) != null)
+    .sort((a, b) => libraryVersion(b) - libraryVersion(a));
+
+export const libraryFromAssets = (assets) =>
+  assets
+    .filter((asset) => isMediaName(asset.name))
+    .map((asset) => ({
+      id: asset.name,
+      name: asset.name,
+      type: mediaType(asset.name),
+      uploadedAt: asset.created_at,
+    }));
+
 export function findAudioAsset(assets, id) {
   return assets.find(
     (asset) => asset.name.startsWith(id + ".") && !asset.name.includes(".part"),
@@ -197,7 +220,10 @@ export function validateRender(request, rowsById) {
   const plan = request.backgroundPlan;
   if (plan != null && (!Array.isArray(plan) || plan.length !== cleanClips.length || !plan.every(isStockId)))
     throw new HttpError(400, "Ungültiger Bildplan.");
-  const channel = request.channel == null ? null : String(request.channel).trim();
+  const channel =
+    request.channel == null
+      ? null
+      : String(request.channel).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
   if (channel != null && channel.length > 40)
     throw new HttpError(400, "Der Kanalname darf höchstens 40 Zeichen haben.");
   if (request.background) {

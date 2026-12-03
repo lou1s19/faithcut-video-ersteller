@@ -118,6 +118,10 @@ describe("background plan and channel", () => {
     expect(result.backgroundPlan).toBeNull();
     expect(result.channel).toBeNull();
   });
+  it("strips control characters and newlines from the channel", () => {
+    expect(validateRender({ clips: [clip], channel: "Ruhe\n\r\tKanal\u0000\u2028x" }, rows).channel).toBe("Ruhe Kanal x");
+    expect(validateRender({ clips: [clip], channel: "\n\u0007" }, rows).channel).toBeNull();
+  });
   it("rejects wrong lengths, foreign ids and long channel names", () => {
     expect(() => validateRender({ clips: [clip], backgroundPlan: [] }, rows)).toThrow(/Bildplan/);
     expect(() => validateRender({ clips: [clip], backgroundPlan: ["pb-photo-1", "pb-photo-2"] }, rows)).toThrow(/Bildplan/);
