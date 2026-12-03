@@ -1,5 +1,5 @@
-import { createGitHub } from "../_lib/github.mjs";
-import { route } from "../_lib/router.mjs";
+import { createGitHub } from "./_lib/github.mjs";
+import { route } from "./_lib/router.mjs";
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -19,7 +19,10 @@ function readBody(req) {
 
 export default async function handler(req, res) {
   const url = new URL(req.url, "http://localhost");
-  const segments = url.pathname.replace(/^\/api\/psalmen\/?/, "").split("/").filter(Boolean);
+  // vercel.json rewrites /api/psalmen/<rest> to /api/psalmen?route=<rest>.
+  const rest = url.searchParams.get("route") ?? url.pathname.replace(/^\/api\/psalmen\/?/, "");
+  url.searchParams.delete("route");
+  const segments = rest.split("/").filter(Boolean);
   let body;
   const raw = async () => (body ??= await readBody(req));
   try {

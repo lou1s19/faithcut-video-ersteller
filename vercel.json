@@ -6,11 +6,15 @@
     "api/render-drive.mjs": {
       "maxDuration": 60
     },
-    "api/psalmen/[...path].mjs": {
+    "api/psalmen.mjs": {
       "maxDuration": 60
     }
   },
   "rewrites": [
+    {
+      "source": "/api/psalmen/:route*",
+      "destination": "/api/psalmen?route=:route*"
+    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
