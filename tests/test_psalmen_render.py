@@ -432,3 +432,239 @@ class ExportNameTest(unittest.TestCase):
         name = r.export_name(self.request('Ruhe/../x'), 'f' * 32, '2026-12-04')
         self.assertRegex(name, r'^[A-Za-z0-9-]+\.mp4$')
 
+
+
+MANIFEST = {'jesus': ['tj-1.jpg', 'tj-2.jpg', 'tj-3.jpg', 'tj-4.jpg', 'bad.jpg'],
+            'videos': [{'file': 'tv-1.mp4'}, {'file': 'tv-2.mp4'}, {'file': 'tv-3.mp4'}, {'file': '../x.mp4'}]}
+
+
+def styled(style, *lengths, **extra):
+    return {'clips': clips(*lengths), 'style': style, 'format': 'portrait', 'resolution': '1080', **extra}
+
+
+class StylePlanTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(r, 'tiktok_manifest', return_value=MANIFEST)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_exact(self, plan):
+        segments = plan['segments']
+        self.assertEqual(segments[0]['start'], 0)
+        for before, after in zip(segments, segments[1:]):
+            self.assertEqual(before['start'] + before['frames'] - plan['xfade'], after['start'])
+        self.assertEqual(segments[-1]['start'] + segments[-1]['frames'], plan['frames'])
+        self.assertTrue(all(s['frames'] - s['head'] - s['tail'] >= 1 for s in segments))
+
+    def test_length_has_short_pauses_and_no_cards(self):
+        plan = r.request_plan(styled('jesus', 20, 30.5))[2]
+        self.assertAlmostEqual(plan['total'], 20 + 1.0 + 30.5 + 0.8)
+        self.assertEqual(plan['readings'], [0.0, 21.0])
+        self.assertEqual({s['kind'] for s in plan['segments']}, {'shot'})
+        self.assertEqual(r.audio_pieces([20, 30.5], False, plan['pacing']),
+                         [('clip', 0), ('silence', 1.0), ('clip', 1), ('silence', 0.8)])
+
+    def test_jesus_rhythm(self):
+        plan = r.request_plan(styled('jesus', 60))[2]
+        self.assert_exact(plan)
+        self.assertEqual(plan['xfade'], 0)
+        frames = [s['frames'] for s in plan['segments']]
+        self.assertEqual(frames[:6], [35, 10, 35, 10, 35, 10])
+        self.assertEqual([s['flash'] for s in plan['segments'][:4]], [False, True, False, True])
+        self.assertTrue(all(s['source'] == 'kenburns' and s['zoom'] == r.JESUS_ZOOM for s in plan['segments']))
+        files = [s['file'] for s in plan['segments']]
+        self.assertTrue(all(a != b for a, b in zip(files, files[1:])))
+        self.assertEqual(set(files), {'tj-1.jpg', 'tj-2.jpg', 'tj-3.jpg', 'tj-4.jpg'})
+
+    def test_jesus_last_shot_absorbs_a_tiny_rest(self):
+        shots = r.jesus_shots(35 + 10 + 37, ['a'], iter(lambda: 0, 1))
+        self.assertEqual([s['frames'] for s in shots], [35, 10, 37])
+        shots = r.jesus_shots(20, ['a'], iter(lambda: 0, 1))
+        self.assertEqual([s['frames'] for s in shots], [20])
+
+    def test_natur_rotation(self):
+        plan = r.request_plan(styled('natur', 61.3, 12))[2]
+        self.assert_exact(plan)
+        self.assertEqual(plan['xfade'], r.NATUR_XFADE_FRAMES)
+        steps = [b['start'] - a['start'] for a, b in zip(plan['segments'], plan['segments'][1:])]
+        self.assertTrue(all(120 <= step <= 130 for step in steps))
+        files = [s['file'] for s in plan['segments']]
+        for start in range(0, len(files) // 3 * 3, 3):
+            self.assertEqual(len(set(files[start:start + 3])), 3)
+        self.assertTrue(all(a != b for a, b in zip(files, files[1:])))
+        self.assertEqual(sorted(files[:3]), ['tv-1.mp4', 'tv-2.mp4', 'tv-3.mp4'])
+
+    def test_short_natur_video_is_one_shot(self):
+        plan = r.request_plan(styled('natur', 1.5))[2]
+        self.assertEqual(len(plan['segments']), 1)
+        self.assertEqual(plan['xfade'], 0)
+        self.assert_exact(plan)
+
+    def test_plan_is_deterministic_per_job(self):
+        request = styled('jesus', 40)
+        with mock.patch.dict(os.environ, {'JOB': 'a' * 32}):
+            first = [s['file'] for s in r.request_plan(request)[2]['segments']]
+            again = [s['file'] for s in r.request_plan(request)[2]['segments']]
+        with mock.patch.dict(os.environ, {'JOB': 'b' * 32}):
+            other = [s['file'] for s in r.request_plan(request)[2]['segments']]
+        self.assertEqual(first, again)
+        self.assertNotEqual(first, other)
+
+    def test_no_repeat_order_with_one_file(self):
+        order = r.no_repeat_order(1, r.random.Random(1))
+        self.assertEqual([next(order) for _ in range(3)], [0, 0, 0])
+
+    def test_chunks_cover_every_frame_once(self):
+        with mock.patch.object(r, 'CHUNK_SECONDS', 10):
+            for style in ('jesus', 'natur'):
+                request = styled(style, 100, 80)
+                plan = r.request_plan(request)[2]
+                cuts = r.chunk_cuts(plan, [1] * len(plan['segments']), r.chunk_count(plan['frames'], chunk_seconds=10))
+                self.assertGreater(len(cuts), 3)
+                for first, end in zip(cuts, cuts[1:]):
+                    sequence = r.chunk_sequence(plan, r.chunk_units(plan, first, end))
+                    self.assertTrue(sequence)
+                covered = sum(b - a for c in zip(cuts, cuts[1:]) for _, a, b in r.chunk_units(plan, *c))
+                self.assertEqual(covered, sum(s['frames'] for s in plan['segments']))
+
+    def test_natur_weighs_like_video_and_downloads_its_clips(self):
+        request = styled('natur', 30)
+        plan = r.request_plan(request)[2]
+        self.assertEqual(r.segment_weight(request, plan['segments'][0]), r.VIDEO_WEIGHT)
+        self.assertEqual(r.chunk_backgrounds(request, plan, [(0, 0, 5), (1, 0, 5)]),
+                         {'tiktok': sorted({plan['segments'][0]['file'], plan['segments'][1]['file']}),
+                          'stock': [], 'media': []})
+
+    def test_unknown_style_fails(self):
+        with self.assertRaises(ValueError):
+            r.request_plan(styled('disco', 10))
+
+    def test_missing_manifest_entries_fail_clearly(self):
+        with mock.patch.object(r, 'tiktok_manifest', return_value={'jesus': []}), self.assertRaises(RuntimeError):
+            r.request_plan(styled('jesus', 10))
+
+    def test_manifest_names_accept_strings_and_objects(self):
+        self.assertEqual(r.manifest_names(['tj-2.jpg', {'name': 'tj-1.jpg'}, {'id': 'tj-3'}, 'tv-1.mp4', 5], '.jpg'),
+                         ['tj-1.jpg', 'tj-2.jpg', 'tj-3.jpg'])
+        self.assertEqual(r.manifest_names(None, '.mp4'), [])
+
+
+class ShotFilterTest(unittest.TestCase):
+    def test_jesus_shot_zooms_flashes_and_burns_subtitles_in_video_time(self):
+        shot = {'start': 450, 'frames': 10, 'zoom': 0.04, 'flash': True}
+        chain = r.shot_filter(1080, 1920, 'kenburns', shot, Path('u.ass'), 0, 10)
+        self.assertIn("z='1+0.04*(on+0)/9'", chain)
+        self.assertIn('setpts=PTS-STARTPTS+450/(25*TB)', chain)
+        self.assertIn(r.FLASH, chain)
+        self.assertLess(chain.index(r.FLASH), chain.index("ass=filename='u.ass'"))
+        self.assertTrue(chain.endswith('setpts=PTS-STARTPTS,format=yuv420p'))
+
+    def test_natur_shot_is_a_centered_square_and_continues_when_split(self):
+        shot = {'start': 115, 'frames': 135, 'flash': False}
+        chain = r.shot_filter(1080, 1920, 'video', shot, None, 60, 135, 2.4)
+        self.assertIn('scale=1000:1000', chain)
+        self.assertIn('pad=1080:1920:40:460:black', chain)
+        self.assertIn('trim=start_frame=60', chain)
+        self.assertIn('setpts=PTS-STARTPTS+175/(25*TB)', chain)
+        self.assertNotIn('ass=', chain)
+        self.assertEqual(r.natur_square(720, 1280), (666, 27, 307))
+
+
+class SubtitleTest(unittest.TestCase):
+    def words(self, *texts, start=0, step=400):
+        return [[start + i * step, start + i * step + 300, text] for i, text in enumerate(texts)]
+
+    def test_lines_break_at_punctuation_and_limits(self):
+        timed = r.clip_words({'start': 0, 'end': 99}, 0, self.words(
+            'Der', 'Herr', 'ist', 'mein', 'Hirte,', 'nichts', 'wird', 'mir', 'fehlen.', 'Barmherzigkeit', 'Gerechtigkeit'))
+        lines = [[w[2] for w in line] for line in r.group_lines(timed)]
+        self.assertEqual(lines, [['Der', 'Herr', 'ist', 'mein'], ['Hirte,'], ['nichts', 'wird', 'mir'], ['fehlen.'],
+                                 ['Barmherzigkeit'], ['Gerechtigkeit']])
+
+    def test_quotes_after_punctuation_still_end_a_line(self):
+        self.assertTrue(r.ends_phrase('Herr!«'))
+        self.assertTrue(r.ends_phrase('gut.“'))
+        self.assertFalse(r.ends_phrase('Herr'))
+
+    def test_long_silence_starts_a_new_line(self):
+        timed = [(0, 0.3, 'Ich'), (0.4, 0.7, 'rufe'), (3.0, 3.3, 'dich')]
+        self.assertEqual(len(r.group_lines(timed)), 2)
+
+    def test_trimmed_clip_shifts_and_drops_words(self):
+        clip = {'start': 2.0, 'end': 4.0}
+        words = [[1500, 1900, 'vorher'], [2000, 2400, 'Erstes'], [3900, 4500, 'knapp'], [4000, 4300, 'danach']]
+        self.assertEqual(r.clip_words(clip, 10, words), [(10.0, 10.4, 'Erstes'), (11.9, 12.0, 'knapp')])
+
+    def test_braces_and_backslashes_cannot_inject_ass_tags(self):
+        self.assertEqual(r.clean_text(' {\\b1}Herr\n '), '(/b1)Herr')
+
+    def test_missing_recording_is_skipped_with_a_warning(self):
+        request = {'clips': clips(5, 5)}
+        plan = {'readings': [0, 6]}
+        out = io.StringIO()
+        with redirect_stdout(out):
+            lines = r.subtitle_lines(request, plan, {'a1': self.words('Lobe', 'den', 'Herrn.')})
+        self.assertIn('::warning::', out.getvalue())
+        self.assertEqual([w for _, w in lines[0]['words']], ['Lobe', 'den', 'Herrn.'])
+        self.assertAlmostEqual(lines[0]['start'], 6.0)
+
+    def test_line_ends_at_next_line_or_after_hold(self):
+        request = {'clips': clips(20)}
+        words = {'a0': [[0, 300, 'Halleluja!'], [600, 900, 'Lobt'], [10000, 10300, 'Gott.']]}
+        lines = r.subtitle_lines(request, {'readings': [0]}, words)
+        self.assertAlmostEqual(lines[0]['end'], 0.6)
+        self.assertAlmostEqual(lines[1]['end'], 0.9 + r.LINE_HOLD)
+
+    def test_words_appear_one_by_one_in_a_fixed_layout(self):
+        line = {'start': 1.0, 'end': 3.0, 'words': [(1.0, 'Der'), (1.4, 'Herr'), (1.4, 'ist'), (2.0, 'gut.')]}
+        self.assertEqual(r.line_events(line), [(25, 35, 1), (35, 50, 3), (50, 75, 4)])
+        self.assertEqual(r.ass_time(25), '0:00:01.00')
+        self.assertEqual(r.ass_time(90001), '1:00:00.04')
+
+    def test_ass_file(self):
+        request = {**styled('natur', 10), 'hook': 'Wie ich schlafe {x}'}
+        plan = {'frames': 270, 'readings': [0]}
+        ass = r.build_ass(request, plan, {'a0': [[0, 300, 'Der'], [400, 700, 'Herr.']]}, 1080, 1920)
+        self.assertIn('PlayResX: 1080', ass)
+        self.assertIn('Dialogue: 1,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der {\\alpha&HFF&}Herr.', ass)
+        self.assertIn('Dialogue: 1,0:00:00.40,0:00:01.92,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der Herr.', ass)
+        self.assertIn('Wie ich schlafe (x)', ass)
+        self.assertIn('Dialogue: 0,0:00:00.00,0:00:10.80,Shape', ass)
+        self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1510)}@hoffnungaufjesus', ass)
+        self.assertIn('0:00:03.00,Hook', ass)
+
+    def test_jesus_ass_has_no_square_and_no_hook_when_empty(self):
+        ass = r.build_ass(styled('jesus', 10, hook=''), {'frames': 100, 'readings': [0]}, {}, 1080, 1920)
+        self.assertNotIn(',Shape,', ass)
+        self.assertNotIn(',Hook,', ass)
+        self.assertIn('\\pos(540,1786)}@hoffnungaufjesus', ass)
+
+    def test_words_file_is_optional(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(r.load_words(Path(folder)), {})
+            (Path(folder) / 'words.json').write_text('{"a": [[0, 1, "x"]]}')
+            self.assertEqual(r.load_words(Path(folder)), {'a': [[0, 1, 'x']]})
+            (Path(folder) / 'words.json').write_text('[1]')
+            self.assertEqual(r.load_words(Path(folder)), {})
+
+
+class ManifestHandOverTest(unittest.TestCase):
+    def tearDown(self):
+        r._manifest = None
+
+    def test_parts_use_the_manifest_the_plan_saw(self):
+        r._manifest = None
+        frozen = json.dumps({'jesus': ['tj-9.jpg'], 'videos': []})
+        with mock.patch.dict(os.environ, {'TIKTOK_MANIFEST_JSON': frozen}), mock.patch.object(r, 'download') as fetch:
+            self.assertEqual(r.tiktok_files('jesus'), ['tj-9.jpg'])
+        fetch.assert_not_called()
+
+    def test_manifest_command(self):
+        for request, expected in (({'clips': [], 'style': 'natur'}, {'jesus': ['tj-1.jpg'], 'videos': []}),
+                                  ({'clips': []}, {})):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'PSALMEN_REQUEST': json.dumps(request)}), \
+                    mock.patch.object(r, 'tiktok_manifest', return_value={'jesus': ['tj-1.jpg'], 'x': 1}), \
+                    redirect_stdout(out):
+                r.main(['manifest'])
+            self.assertEqual(json.loads(out.getvalue()), expected)

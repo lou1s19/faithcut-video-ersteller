@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-04 (6)
+- TikTok-Stile in Schritt 1: Ruhig (bisheriger Look in 9:16), Jesus (Gemälde aus Release `psalmen-tiktok`, 1,4 s Bild plus 0,4 s roter Blitz, Zoom 4 %), Natur (Naturvideo im abgerundeten Quadrat, Wechsel alle 5 s mit 0,4 s Überblendung). Wahl in localStorage `psalmen-stil`, Request-Feld `style`, optional `hook` (max. 80 Zeichen, Schritt 3 mit drei Vorschlägen).
+- Jesus/Natur: keine Titel- und Intro/Outro-Karten, 1 s Pause zwischen Psalmen, 0,8 s Nachlauf; Untertitel Wort für Wort aus `words.json` (Release `psalmen-audio`) als eine ASS-Datei in Videozeit, damit Teile an jeder Stelle geschnitten werden können. Fehlt eine Aufnahme in words.json: Warnung, kein Abbruch.
+- Überblendungen schreiben jetzt höchstens die geplante Bildzahl (FFmpeg 6.0 hängte je Blende ein Bild an).
+- Offen: Probe-Render auf GitHub mit echtem `tiktok.json` und `words.json`, Renderzeit eines 5-Minuten-Videos messen.
+
 ## 2026-12-04 (5)
 - Schritt 1: Plattform YouTube (16:9, 10 bis 60 Min) oder TikTok (9:16, 1 bis 5 Min); Überlänge höchstens 15 % bzw. 30 s.
 - Schritt 3: Block „Zum Kopieren“ mit Thumbnail-Prompt für ChatGPT und Pinterest-Suchbegriffen (src/psalmen/prompts.js, CopyHelpers.jsx).

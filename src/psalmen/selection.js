@@ -14,20 +14,44 @@ export function platformDefaults(platform) {
   return PLATFORMS[platform] ?? PLATFORMS.youtube;
 }
 
-const editorial = new Map(catalog.map((entry) => [entry.filename.toUpperCase(), entry]));
+export const STYLES = {
+  ruhig: { label: "Ruhig", hint: "Naturbild mit Psalmtitel wie auf YouTube, nur hochkant." },
+  jesus: { label: "Jesus", hint: "Jesus-Gemälde im schnellen Wechsel, Text erscheint Wort für Wort." },
+  natur: { label: "Natur", hint: "Naturvideo im Quadrat auf Schwarz, Text erscheint Wort für Wort." },
+};
 
-// Must match the intro, outro and pause lengths in scripts/psalmen_render.py.
-const INTRO_SECONDS = 5;
-const OUTRO_SECONDS = 8;
-const PAUSE_SECONDS = 3;
+export const HOOK_SUGGESTIONS = [
+  "Wie ich schlafe, während ich das höre …",
+  "Hör das, bevor du heute einschläfst",
+  "Gott hat dir heute etwas zu sagen",
+];
 
-export function relaxationSeconds(count) {
-  return count ? INTRO_SECONDS + OUTRO_SECONDS + (count - 1) * PAUSE_SECONDS : 0;
+export function knownStyle(style) {
+  return Object.hasOwn(STYLES, style) ? style : "ruhig";
 }
 
-export function videoSeconds(clips) {
+export function effectiveStyle(platform, style) {
+  return platform === "tiktok" ? knownStyle(style) : "ruhig";
+}
+
+const editorial = new Map(catalog.map((entry) => [entry.filename.toUpperCase(), entry]));
+
+// Must match INTRO/OUTRO/PAUSE and STYLE_PAUSE/STYLE_TAIL in scripts/psalmen_render.py.
+const RELAXED_PACING = { lead: 5, pause: 3, tail: 8 };
+const STYLE_PACING = { lead: 0, pause: 1, tail: 0.8 };
+
+export function pacing(style = "ruhig") {
+  return knownStyle(style) === "ruhig" ? RELAXED_PACING : STYLE_PACING;
+}
+
+export function relaxationSeconds(count, style = "ruhig") {
+  const { lead, pause, tail } = pacing(style);
+  return count ? lead + tail + (count - 1) * pause : 0;
+}
+
+export function videoSeconds(clips, style = "ruhig") {
   const readings = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
-  return readings + relaxationSeconds(clips.length);
+  return readings + relaxationSeconds(clips.length, style);
 }
 
 export function withEditorial(row) {
@@ -39,7 +63,8 @@ export function withEditorial(row) {
     : row;
 }
 
-export function choosePsalms(rows, theme, minutes, random = Math.random) {
+export function choosePsalms(rows, theme, minutes, random = Math.random, style = "ruhig") {
+  const { lead, pause, tail } = pacing(style);
   const target = Number(minutes) * 60;
   if (!THEMES.includes(theme) || !Number.isFinite(target) || target < 60 || target > 14400)
     throw new Error("Bitte Thema und Länge wählen.");
@@ -62,7 +87,7 @@ export function choosePsalms(rows, theme, minutes, random = Math.random) {
     const picked = [];
     let seconds = 0;
     for (const row of shuffled) {
-      const next = seconds + row.duration + (picked.length ? PAUSE_SECONDS : INTRO_SECONDS + OUTRO_SECONDS);
+      const next = seconds + row.duration + (picked.length ? pause : lead + tail);
       if (next <= target + overshoot) {
         picked.push(row);
         seconds = next;

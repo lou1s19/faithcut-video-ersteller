@@ -64,9 +64,15 @@ function MusicList({ tracks, music, chooseMusic, addMusic, musicUpload, deleteMu
   </div>;
 }
 
-export default function MediaStep({ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }) {
+const STYLE_BACKGROUND = {
+  jesus: "Die Jesus-Gemälde wechseln automatisch im Takt.",
+  natur: "Die Naturvideos wechseln automatisch alle fünf Sekunden.",
+};
+
+export default function MediaStep({ style = "ruhig", background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }) {
   return <section className="panel step"><span className="step-number">2</span><h2>Bild und Musik</h2>
     <h3 className="step-subhead">Hintergrund</h3>
+    {STYLE_BACKGROUND[style] ? <p className="hint">{STYLE_BACKGROUND[style]}</p> : <>
     <div className="background-choice">
       <button type="button" className={!background ? "auto-background chosen" : "auto-background"} onClick={() => { setBackground(null); setMode("still"); }} aria-pressed={!background}>
         Automatisch zum Thema
@@ -80,6 +86,7 @@ export default function MediaStep({ background, setBackground, setMode, media, s
       : stock.length
         ? <BackgroundStrip plan={plan} stock={stock} replan={replan} />
         : <p className="hint">Naturbilder werden noch geladen. Bis dahin bekommt das Video einen ruhigen, dunklen Hintergrund.</p>}
+    </>}
     <h3 className="step-subhead">Musik</h3>
     <MusicList tracks={tracks} music={music} chooseMusic={chooseMusic} addMusic={addMusic} musicUpload={musicUpload} deleteMusic={deleteMusic} />
   </section>;

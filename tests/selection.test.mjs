@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choosePsalms, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
+import { HOOK_SUGGESTIONS, STYLES, choosePsalms, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
 
 const row = (n, duration = 120) => ({
   id: String(n), filename: `PSA_${String(n).padStart(3, "0")}.mp3`,
@@ -70,5 +70,33 @@ describe("short TikTok lengths", () => {
   });
   it("explains that a longer length is needed when no Psalm fits", () => {
     expect(() => choosePsalms([ruhe(1, 200), ruhe(2, 300)], "Ruhe", 1, () => 0.5)).toThrow(/längere Dauer/);
+  });
+});
+
+describe("TikTok styles", () => {
+  it("only TikTok offers styles; unknown values fall back to Ruhig", () => {
+    expect(effectiveStyle("tiktok", "jesus")).toBe("jesus");
+    expect(effectiveStyle("youtube", "natur")).toBe("ruhig");
+    expect(effectiveStyle("tiktok", "disco")).toBe("ruhig");
+    expect(effectiveStyle("tiktok", "toString")).toBe("ruhig");
+    expect(Object.keys(STYLES)).toEqual(["ruhig", "jesus", "natur"]);
+  });
+  it("counts the short pauses of the word-by-word styles", () => {
+    const clips = [{ start: 0, end: 30 }, { start: 5, end: 25 }];
+    expect(videoSeconds(clips, "jesus")).toBeCloseTo(50 + 1 + 0.8);
+    expect(videoSeconds(clips, "natur")).toBeCloseTo(51.8);
+    expect(videoSeconds(clips, "ruhig")).toBe(50 + 5 + 3 + 8);
+    expect(videoSeconds([], "jesus")).toBe(0);
+  });
+  it("fits more reading into a short TikTok without intro and outro", () => {
+    const ruhe = (n, duration) => ({ id: String(n), filename: `X${n}.mp3`, translation: "HFA", collection: "Psalmen",
+      title: `Psalm ${n}`, duration, approved: true, themes: ["Ruhe"] });
+    const rows = [ruhe(1, 35), ruhe(2, 20)];
+    expect(choosePsalms(rows, "Ruhe", 1, () => 0.4).length).toBe(1);
+    expect(choosePsalms(rows, "Ruhe", 1, () => 0.4, "natur").length).toBe(2);
+  });
+  it("offers three hook suggestions within the 80 character limit", () => {
+    expect(HOOK_SUGGESTIONS).toHaveLength(3);
+    expect(HOOK_SUGGESTIONS.every((text) => text.length <= 80 && !/[–—]/.test(text))).toBe(true);
   });
 });

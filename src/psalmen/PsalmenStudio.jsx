@@ -1,15 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
+import { choosePsalms, effectiveStyle, knownStyle, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
 
 const MUSIC_KEY = "psalmen-musik";
 const PLATFORM_KEY = "psalmen-plattform";
+const STYLE_KEY = "psalmen-stil";
 
 function rememberedPlatform() {
   try { return localStorage.getItem(PLATFORM_KEY) === "tiktok" ? "tiktok" : "youtube"; } catch { return "youtube"; }
+}
+
+function rememberedStyle() {
+  try { return knownStyle(localStorage.getItem(STYLE_KEY)); } catch { return "ruhig"; }
 }
 
 function rememberedMusic() {
@@ -23,6 +28,9 @@ export default function PsalmenStudio() {
   const [theme, setTheme] = useState("Ruhe");
   const [platform, setPlatform] = useState(rememberedPlatform);
   const [minutes, setMinutes] = useState(() => platformDefaults(platform).minutes);
+  const [style, setStyle] = useState(rememberedStyle);
+  const [hook, setHook] = useState("");
+  const activeStyle = effectiveStyle(platform, style);
   const [translation, setTranslation] = useState("HFA");
   const [collection, setCollection] = useState("Psalmen");
   const [editing, setEditing] = useState(null);
@@ -43,14 +51,14 @@ export default function PsalmenStudio() {
   const [plan, setPlan] = useState([]);
   const [tracks, setTracks] = useState([]);
   const visibleRows = useMemo(() => rows.map(withEditorial), [rows]);
-  const total = videoSeconds(clips);
+  const total = videoSeconds(clips, activeStyle);
   function loadCatalog() {
     return api("/catalog")
       .then((result) => {
         setRows(result);
         setClips((current) => {
           if (current.length) return current;
-          try { return choosePsalms(result, theme, minutes); } catch { return current; }
+          try { return choosePsalms(result, theme, minutes, Math.random, activeStyle); } catch { return current; }
         });
         setNeedsLogin(false);
         setServiceError("");
@@ -204,17 +212,17 @@ export default function PsalmenStudio() {
     );
     setBusy(false);
   }
-  function random(filtered, selectedTheme, selectedMinutes) {
+  function random(filtered, selectedTheme, selectedMinutes, selectedStyle = activeStyle) {
     try {
-      setClips(choosePsalms(filtered, selectedTheme, selectedMinutes));
+      setClips(choosePsalms(filtered, selectedTheme, selectedMinutes, Math.random, selectedStyle));
       setMessage("");
     } catch (error) {
       setClips([]);
       setMessage(error.message);
     }
   }
-  function pick(selectedTheme = theme, selectedMinutes = minutes) {
-    random(rows, selectedTheme, selectedMinutes);
+  function pick(selectedTheme = theme, selectedMinutes = minutes, selectedStyle = activeStyle) {
+    random(rows, selectedTheme, selectedMinutes, selectedStyle);
   }
   function choosePlatform(next) {
     const defaults = platformDefaults(next);
@@ -222,7 +230,11 @@ export default function PsalmenStudio() {
     setFormat(defaults.format);
     setMinutes(defaults.minutes);
     try { localStorage.setItem(PLATFORM_KEY, next); } catch {}
-    pick(theme, defaults.minutes);
+    pick(theme, defaults.minutes, effectiveStyle(next, style));
+  }
+  function chooseStyle(next) {
+    setStyle(next);
+    try { localStorage.setItem(STYLE_KEY, next); } catch {}
   }
   async function saveEditorial() {
     try {
@@ -253,14 +265,19 @@ export default function PsalmenStudio() {
         "/render",
         json("POST", {
           clips,
-          background: background?.id,
-          ...(!background && plan.length === clips.length ? { backgroundPlan: plan } : {}),
-          mode,
+          style: activeStyle,
+          ...(activeStyle === "ruhig"
+            ? {
+                background: background?.id,
+                ...(!background && plan.length === clips.length ? { backgroundPlan: plan } : {}),
+              }
+            : { hook: hook.trim() || undefined }),
+          mode: activeStyle === "ruhig" ? mode : "still",
           music: music?.id,
           volume,
           format,
           resolution,
-          relaxation: true,
+          relaxation: activeStyle === "ruhig",
           theme,
         }),
       );
@@ -324,7 +341,7 @@ export default function PsalmenStudio() {
   }
   return <MobileFlow {...{
     rows, setRows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
-    pick, message, setMessage, background, setBackground, music, setMusic,
+    style: activeStyle, chooseStyle, hook, setHook, pick, message, setMessage, background, setBackground, music, setMusic,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,

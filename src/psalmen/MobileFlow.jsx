@@ -4,12 +4,12 @@ import Sequence from "./Sequence";
 import { download, time } from "./api";
 import MediaStep from "./MediaStep";
 import CopyHelpers from "./CopyHelpers";
-import { PLATFORMS, THEMES, creditText, platformDefaults, stockCredits } from "./selection";
+import { HOOK_SUGGESTIONS, PLATFORMS, STYLES, THEMES, creditText, platformDefaults, stockCredits } from "./selection";
 
 export default function MobileFlow(props) {
   const {
     rows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
-    pick, message, setMessage, background, setBackground, music,
+    style, chooseStyle, hook, setHook, pick, message, setMessage, background, setBackground, music,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
@@ -31,6 +31,12 @@ export default function MobileFlow(props) {
           {Object.entries(PLATFORMS).map(([id, item]) => <button key={id} type="button" className={platform === id ? "chosen" : ""} aria-pressed={platform === id} onClick={() => choosePlatform(id)}>
             {item.label}<small>{item.format === "landscape" ? "Querformat 16:9" : "Hochformat 9:16"}</small></button>)}
         </div>
+        {platform === "tiktok" && <>
+          <div className="style-grid" role="group" aria-label="Stil wählen">
+            {Object.entries(STYLES).map(([id, item]) => <button key={id} type="button" className={style === id ? "chosen" : ""} aria-pressed={style === id} onClick={() => chooseStyle(id)}>{item.label}</button>)}
+          </div>
+          <p className="hint style-hint">{STYLES[style].hint}</p>
+        </>}
         <div className="theme-grid" role="group" aria-label="Thema wählen">
           {THEMES.map((name) => <button key={name} type="button" className={theme === name ? "chosen" : ""} aria-pressed={theme === name} onClick={() => { setTheme(name); pick(name, minutes); }}>{name}</button>)}
         </div>
@@ -41,9 +47,17 @@ export default function MobileFlow(props) {
           <button type="button" onClick={() => pick()}>Neu mischen</button></div>
         {clips.length > 0 && <p className="hint">{clips.map((clip) => clip.label).join(" · ")}</p>}
       </section>
-      <MediaStep {...{ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }} />
+      <MediaStep {...{ style, background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }} />
       <section className="panel step create-step"><span className="step-number">3</span><h2>Video erstellen</h2>
-        <p className="hint">{format === "landscape" ? "16:9" : "9:16"} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
+        <p className="hint">{format === "landscape" ? "16:9" : "9:16"}{platform === "tiktok" ? ` · Stil ${STYLES[style].label}` : ""} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
+        {style !== "ruhig" && <div className="hook-field">
+          <label>Einstiegssatz oben, die ersten 3 Sekunden (leer lassen für keinen)
+            <input type="text" maxLength={80} value={hook} onChange={(e) => setHook(e.target.value)} placeholder="Zum Beispiel: Hör das vor dem Einschlafen" />
+          </label>
+          <div className="hook-chips" role="group" aria-label="Vorschläge für den Einstiegssatz">
+            {HOOK_SUGGESTIONS.map((text) => <button key={text} type="button" className={hook === text ? "chosen" : ""} aria-pressed={hook === text} onClick={() => setHook(hook === text ? "" : text)}>{text}</button>)}
+          </div>
+        </div>}
         <button className="primary create-button" disabled={!clips.length || job?.status === "running"} onClick={render}>
           {job?.status === "running" ? "Video wird erstellt …" : "Video erstellen"}</button>
         {job && <div className="job-state" role="status"><span>{job.message}</span>

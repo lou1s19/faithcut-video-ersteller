@@ -10,6 +10,8 @@ export const STOCK_MANIFEST = "stock.json";
 export const LIBRARY_ASSET = "library.json";
 export const CHUNK_SIZE = 4_000_000;
 export const MAX_VIDEO_SECONDS = 14_400;
+export const STYLES = ["ruhig", "jesus", "natur"];
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 const AUDIO_EXT = /\.(mp3|wav|m4a|ogg|flac)$/i;
 const MEDIA_EXT = /\.(jpg|jpeg|png|webp|mp4|mov|webm|mp3|wav|m4a|ogg)$/i;
 
@@ -200,8 +202,12 @@ export function validateRender(request, rowsById) {
     return { id: row.id, start, end, label };
   });
   const total = cleanClips.reduce((sum, c) => sum + c.end - c.start, 0);
-  const relaxation = request.relaxation === true;
-  if (total + (relaxation ? 13 + Math.max(0, cleanClips.length - 1) * 3 : 0) > MAX_VIDEO_SECONDS)
+  const style = request.style ?? "ruhig";
+  if (!STYLES.includes(style)) throw new HttpError(400, "Unbekannter Videostil.");
+  const styled = style !== "ruhig";
+  const relaxation = !styled && request.relaxation === true;
+  const gaps = Math.max(0, cleanClips.length - 1);
+  if (total + (relaxation ? 13 + gaps * 3 : styled ? 0.8 + gaps : 0) > MAX_VIDEO_SECONDS)
     throw new HttpError(400, "Maximale Videolänge ist vier Stunden.");
   const mode = request.mode ?? "still";
   const format = request.format ?? "landscape";
@@ -214,6 +220,12 @@ export function validateRender(request, rowsById) {
     !(volume >= 0 && volume <= 1)
   )
     throw new HttpError(400, "Bitte Eingaben prüfen.");
+  if (styled && format !== "portrait")
+    throw new HttpError(400, "Diesen Stil gibt es nur im Hochformat.");
+  const hook = !styled || request.hook == null
+    ? ""
+    : String(request.hook).replace(CONTROL_CHARS, " ").replace(/ {2,}/g, " ").trim();
+  if ([...hook].length > 80) throw new HttpError(400, "Der Einstiegssatz darf höchstens 80 Zeichen haben.");
   for (const media of [request.background, request.music])
     if (media != null && !isMediaName(media))
       throw new HttpError(400, "Ungültige Mediendatei.");
@@ -223,7 +235,7 @@ export function validateRender(request, rowsById) {
   const channel =
     request.channel == null
       ? null
-      : String(request.channel).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
+      : String(request.channel).replace(CONTROL_CHARS, " ").replace(/ {2,}/g, " ").trim();
   if (channel != null && channel.length > 40)
     throw new HttpError(400, "Der Kanalname darf höchstens 40 Zeichen haben.");
   const theme = request.theme == null ? null : String(request.theme).trim();
@@ -236,14 +248,16 @@ export function validateRender(request, rowsById) {
   }
   return {
     clips: cleanClips,
-    background: request.background || null,
+    style,
+    hook: hook || null,
+    background: styled ? null : request.background || null,
     music: request.music || null,
     mode,
     format,
     resolution,
     volume,
     relaxation,
-    backgroundPlan: plan ?? null,
+    backgroundPlan: styled ? null : plan ?? null,
     channel: channel || null,
     theme: theme || null,
     translations: Object.fromEntries(
