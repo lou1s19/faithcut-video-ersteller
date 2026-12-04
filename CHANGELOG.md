@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-04 (5)
+- Schritt 1: Plattform YouTube (16:9, 10 bis 60 Min) oder TikTok (9:16, 1 bis 5 Min); Überlänge höchstens 15 % bzw. 30 s.
+- Schritt 3: Block „Zum Kopieren“ mit Thumbnail-Prompt für ChatGPT und Pinterest-Suchbegriffen (src/psalmen/prompts.js, CopyHelpers.jsx).
+- Psalm-Titel mittig, Textgröße nach kurzer Bildseite; Exporte heißen Psalmen-<Thema>-<Min>min-<Datum>-<id8>.mp4.
+
 ## 2026-12-04 (4)
 - Render-Absturz behoben: Foto-Schleife im Filtergraph lief auf FFmpeg 6.1 ungebremst und füllte 8 GB RAM; Fotos jetzt einmal vorbereitet (Rohbild) und als gebremster Strom gelesen.
 - Render parallel: Planen → bis 17 „Teil“-Jobs (lange Psalmen werden geteilt, Zoom/Titel/Videoschleife laufen nahtlos weiter) → Fertigstellen (Ton parallel, nur Zusammenkleben). 30-Minuten-Video: vorher 38 min, jetzt ca. 3 min (gemessen 3:45, davon 75 s Warten auf einen freien Runner bei 19 Teilen).
