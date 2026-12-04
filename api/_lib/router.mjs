@@ -4,6 +4,7 @@ import {
   CHUNK_SIZE,
   COLLECTIONS,
   EXPORT_TAG,
+  isExportFor,
   HttpError,
   MAX_VIDEO_SECONDS,
   MEDIA_TAG,
@@ -240,7 +241,7 @@ export async function route(request, { github, password }) {
 
   if (first === "exports" && second && method === "GET") {
     if (!/^[a-f0-9]{32}$/.test(second)) throw new HttpError(404, "Export nicht gefunden.");
-    const asset = (await gh.assets(EXPORT_TAG)).find((a) => a.name === `${second}.mp4`);
+    const asset = (await gh.assets(EXPORT_TAG)).find((a) => isExportFor(a.name, second));
     if (!asset) throw new HttpError(404, "Export nicht gefunden oder schon gelöscht.");
     return redirect(await gh.downloadUrl(asset.id));
   }

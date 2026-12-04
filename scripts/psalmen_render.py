@@ -597,7 +597,17 @@ USAGE = """Aufruf:
   psalmen_render.py plan
   psalmen_render.py chunk <nummer> <arbeitsordner> <teileordner>
   psalmen_render.py sound <arbeitsordner> <ton.m4a>
-  psalmen_render.py finish <teileordner> <ton.m4a> <video.mp4>"""
+  psalmen_render.py finish <teileordner> <ton.m4a> <video.mp4>
+  psalmen_render.py name <export-id> <JJJJ-MM-TT>"""
+
+
+def export_name(request, job, day):
+    """Readable download name; the job prefix keeps it unique and lets the API find it."""
+    minutes = max(1, round(request_plan(request)[2]['total'] / 60))
+    theme = (request.get('theme') or '').translate(str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss'}))
+    theme = re.sub(r'[^A-Za-z]+', '-', theme).strip('-')
+    parts = ['Psalmen', theme, f'{minutes}min', day, job[:8]]
+    return '-'.join(part for part in parts if part) + '.mp4'
 
 
 def main(argv):
@@ -614,6 +624,8 @@ def main(argv):
         work, output = Path(args[0]), Path(args[1])
         fetch_sound(request, work)
         render_sound(request, work, output)
+    elif command == 'name' and len(args) == 2:
+        print(export_name(request, args[0], args[1]))
     elif command == 'finish' and len(args) == 3:
         finish(request, Path(args[0]), Path(args[1]), Path(args[2]))
     else:

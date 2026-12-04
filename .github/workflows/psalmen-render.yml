@@ -117,7 +117,10 @@ jobs:
         run: |
           gh release view psalmen-exports > /dev/null 2>&1 ||
             gh release create psalmen-exports --prerelease --latest=false --title psalmen-exports --notes "Fertige Videos des Psalmen-Studios, werden nach 14 Tagen gelöscht."
-          gh release upload psalmen-exports "$RUNNER_TEMP/$JOB.mp4" --clobber
+          name=$(python3 scripts/psalmen_render.py name "$JOB" "$(date -u +%Y-%m-%d)")
+          [[ "$name" =~ ^[A-Za-z0-9-]+\.mp4$ ]] || { echo "Ungültiger Dateiname"; exit 1; }
+          mv "$RUNNER_TEMP/$JOB.mp4" "$RUNNER_TEMP/$name"
+          gh release upload psalmen-exports "$RUNNER_TEMP/$name" --clobber
       - name: Alte Exporte aufräumen
         if: always()
         run: |

@@ -247,6 +247,7 @@ export default function PsalmenStudio() {
           format,
           resolution,
           relaxation: true,
+          theme,
         }),
       );
       setJobId(result.id);

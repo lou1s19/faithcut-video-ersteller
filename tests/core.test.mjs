@@ -88,6 +88,11 @@ describe("render requests", () => {
     expect(result.background).toBeNull();
     expect(result.volume).toBe(0.12);
   });
+  it("passes a clean theme through and rejects odd ones", () => {
+    expect(validateRender({ clips: [clip], theme: "Führung" }, rows).theme).toBe("Führung");
+    expect(validateRender({ clips: [clip] }, rows).theme).toBeNull();
+    expect(() => validateRender({ clips: [clip], theme: "../x" }, rows)).toThrow(/Thema/);
+  });
   it("rejects clips outside the recording or unknown ids", () => {
     expect(() => validateRender({ clips: [{ ...clip, end: 80 }] }, rows)).toThrow(/Audioausschnitt/);
     expect(() => validateRender({ clips: [{ ...clip, id: "b".repeat(24) }] }, rows)).toThrow(/Audioausschnitt/);
@@ -230,3 +235,14 @@ describe("job status", () => {
     expect(at(3)).toBeLessThanOrEqual(85);
   });
 });
+
+import { isExportFor } from "../api/_lib/core.mjs";
+describe("isExportFor", () => {
+  const job = "ab12cd34" + "0".repeat(24);
+  it("finds readable and old export names", () => {
+    expect(isExportFor("Psalmen-Ruhe-30min-2026-12-04-ab12cd34.mp4", job)).toBe(true);
+    expect(isExportFor(`${job}.mp4`, job)).toBe(true);
+    expect(isExportFor("Psalmen-Ruhe-30min-2026-12-04-ffffffff.mp4", job)).toBe(false);
+  });
+});
+

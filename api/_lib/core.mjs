@@ -226,6 +226,9 @@ export function validateRender(request, rowsById) {
       : String(request.channel).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
   if (channel != null && channel.length > 40)
     throw new HttpError(400, "Der Kanalname darf höchstens 40 Zeichen haben.");
+  const theme = request.theme == null ? null : String(request.theme).trim();
+  if (theme != null && !/^[\p{L} ]{1,24}$/u.test(theme))
+    throw new HttpError(400, "Ungültiges Thema.");
   if (request.background) {
     const isVideo = /\.(mp4|mov|webm)$/.test(request.background);
     if ((mode === "video") !== isVideo)
@@ -242,6 +245,7 @@ export function validateRender(request, rowsById) {
     relaxation,
     backgroundPlan: plan ?? null,
     channel: channel || null,
+    theme: theme || null,
     translations: Object.fromEntries(
       cleanClips.map((c) => [c.id, rowsById.get(c.id).translation]),
     ),
@@ -326,3 +330,8 @@ export function jobStatus(run, jobs = []) {
     message: `GitHub erstellt das Video, ${finished} von ${parts.length} Teilen fertig …`,
   };
 }
+
+export function isExportFor(name, job) {
+  return name === `${job}.mp4` || name.endsWith(`-${job.slice(0, 8)}.mp4`);
+}
+

@@ -413,3 +413,19 @@ class AssembleTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ExportNameTest(unittest.TestCase):
+    def request(self, theme=None):
+        clips = [{'id': 'a', 'start': 0, 'end': 600, 'label': 'Psalm 1'}, {'id': 'b', 'start': 0, 'end': 1170, 'label': 'Psalm 2'}]
+        return {'clips': clips, 'relaxation': True, **({'theme': theme} if theme else {})}
+
+    def test_readable_name_with_theme_minutes_date_and_job_prefix(self):
+        name = r.export_name(self.request('Führung'), 'ab12cd34' + '0' * 24, '2026-12-04')
+        self.assertEqual(name, 'Psalmen-Fuehrung-30min-2026-12-04-ab12cd34.mp4')
+
+    def test_without_theme_and_with_odd_characters(self):
+        self.assertEqual(r.export_name(self.request(), 'f' * 32, '2026-12-04'), 'Psalmen-30min-2026-12-04-ffffffff.mp4')
+        name = r.export_name(self.request('Ruhe/../x'), 'f' * 32, '2026-12-04')
+        self.assertRegex(name, r'^[A-Za-z0-9-]+\.mp4$')
+
