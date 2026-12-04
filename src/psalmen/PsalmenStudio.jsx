@@ -29,7 +29,6 @@ export default function PsalmenStudio() {
   const [platform, setPlatform] = useState(rememberedPlatform);
   const [minutes, setMinutes] = useState(() => platformDefaults(platform).minutes);
   const [style, setStyle] = useState(rememberedStyle);
-  const [hook, setHook] = useState("");
   const activeStyle = effectiveStyle(platform, style);
   const [translation, setTranslation] = useState("HFA");
   const [collection, setCollection] = useState("Psalmen");
@@ -271,7 +270,7 @@ export default function PsalmenStudio() {
                 background: background?.id,
                 ...(!background && plan.length === clips.length ? { backgroundPlan: plan } : {}),
               }
-            : { hook: hook.trim() || undefined }),
+            : {}),
           mode: activeStyle === "ruhig" ? mode : "still",
           music: music?.id,
           volume,
@@ -341,7 +340,7 @@ export default function PsalmenStudio() {
   }
   return <MobileFlow {...{
     rows, setRows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
-    style: activeStyle, chooseStyle, hook, setHook, pick, message, setMessage, background, setBackground, music, setMusic,
+    style: activeStyle, chooseStyle, pick, message, setMessage, background, setBackground, music, setMusic,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-04 (7)
+- TikTok-Stile nach Louis' Rückmeldung: Einstiegssatz (hook) komplett entfernt, den Einstieg macht er in CapCut.
+- Jesus jetzt ruhig: Bild etwa alle 5 s, Zoom 4 %, 0,8 s Überblendung, keine Blitzbilder, keine Untertitel. Natur: Überblendung 0,8 s, Handle unten im Fenster, Untertitel bleiben.
+- Beide Stile: 1 s Einblendung aus Schwarz, 1,5 s Ausblendung nach Schwarz (schwarze ASS-Fläche in Videozeit, hält über Teilgrenzen).
+
 ## 2026-12-04 (6)
 - TikTok-Stile in Schritt 1: Ruhig (bisheriger Look in 9:16), Jesus (Gemälde aus Release `psalmen-tiktok`, 1,4 s Bild plus 0,4 s roter Blitz, Zoom 4 %), Natur (Naturvideo im abgerundeten Quadrat, Wechsel alle 5 s mit 0,4 s Überblendung). Wahl in localStorage `psalmen-stil`, Request-Feld `style`, optional `hook` (max. 80 Zeichen, Schritt 3 mit drei Vorschlägen).
 - Jesus/Natur: keine Titel- und Intro/Outro-Karten, 1 s Pause zwischen Psalmen, 0,8 s Nachlauf; Untertitel Wort für Wort aus `words.json` (Release `psalmen-audio`) als eine ASS-Datei in Videozeit, damit Teile an jeder Stelle geschnitten werden können. Fehlt eine Aufnahme in words.json: Warnung, kein Abbruch.

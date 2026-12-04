@@ -464,28 +464,21 @@ class StylePlanTest(unittest.TestCase):
         self.assertEqual(r.audio_pieces([20, 30.5], False, plan['pacing']),
                          [('clip', 0), ('silence', 1.0), ('clip', 1), ('silence', 0.8)])
 
-    def test_jesus_rhythm(self):
+    def test_jesus_is_calm_ken_burns_with_soft_crossfades(self):
         plan = r.request_plan(styled('jesus', 60))[2]
         self.assert_exact(plan)
-        self.assertEqual(plan['xfade'], 0)
-        frames = [s['frames'] for s in plan['segments']]
-        self.assertEqual(frames[:6], [35, 10, 35, 10, 35, 10])
-        self.assertEqual([s['flash'] for s in plan['segments'][:4]], [False, True, False, True])
+        self.assertEqual(plan['xfade'], 20)
+        steps = [b['start'] - a['start'] for a, b in zip(plan['segments'], plan['segments'][1:])]
+        self.assertTrue(all(120 <= step <= 130 for step in steps))
         self.assertTrue(all(s['source'] == 'kenburns' and s['zoom'] == r.JESUS_ZOOM for s in plan['segments']))
         files = [s['file'] for s in plan['segments']]
         self.assertTrue(all(a != b for a, b in zip(files, files[1:])))
-        self.assertEqual(set(files), {'tj-1.jpg', 'tj-2.jpg', 'tj-3.jpg', 'tj-4.jpg'})
-
-    def test_jesus_last_shot_absorbs_a_tiny_rest(self):
-        shots = r.jesus_shots(35 + 10 + 37, ['a'], iter(lambda: 0, 1))
-        self.assertEqual([s['frames'] for s in shots], [35, 10, 37])
-        shots = r.jesus_shots(20, ['a'], iter(lambda: 0, 1))
-        self.assertEqual([s['frames'] for s in shots], [20])
+        self.assertEqual(set(files[:4]), {'tj-1.jpg', 'tj-2.jpg', 'tj-3.jpg', 'tj-4.jpg'})
 
     def test_natur_rotation(self):
         plan = r.request_plan(styled('natur', 61.3, 12))[2]
         self.assert_exact(plan)
-        self.assertEqual(plan['xfade'], r.NATUR_XFADE_FRAMES)
+        self.assertEqual(plan['xfade'], r.STYLE_XFADE_FRAMES)
         steps = [b['start'] - a['start'] for a, b in zip(plan['segments'], plan['segments'][1:])]
         self.assertTrue(all(120 <= step <= 130 for step in steps))
         files = [s['file'] for s in plan['segments']]
@@ -550,17 +543,17 @@ class StylePlanTest(unittest.TestCase):
 
 
 class ShotFilterTest(unittest.TestCase):
-    def test_jesus_shot_zooms_flashes_and_burns_subtitles_in_video_time(self):
-        shot = {'start': 450, 'frames': 10, 'zoom': 0.04, 'flash': True}
-        chain = r.shot_filter(1080, 1920, 'kenburns', shot, Path('u.ass'), 0, 10)
-        self.assertIn("z='1+0.04*(on+0)/9'", chain)
+    def test_jesus_shot_zooms_and_burns_overlays_in_video_time(self):
+        shot = {'start': 450, 'frames': 145, 'zoom': 0.04}
+        chain = r.shot_filter(1080, 1920, 'kenburns', shot, Path('u.ass'), 0, 145)
+        self.assertIn("z='1+0.04*(on+0)/144'", chain)
         self.assertIn('setpts=PTS-STARTPTS+450/(25*TB)', chain)
-        self.assertIn(r.FLASH, chain)
-        self.assertLess(chain.index(r.FLASH), chain.index("ass=filename='u.ass'"))
+        self.assertIn("ass=filename='u.ass'", chain)
+        self.assertNotIn('lutyuv', chain.split('vignette')[-1])
         self.assertTrue(chain.endswith('setpts=PTS-STARTPTS,format=yuv420p'))
 
     def test_natur_shot_is_a_centered_square_and_continues_when_split(self):
-        shot = {'start': 115, 'frames': 135, 'flash': False}
+        shot = {'start': 115, 'frames': 135}
         chain = r.shot_filter(1080, 1920, 'video', shot, None, 60, 135, 2.4)
         self.assertIn('scale=1000:1000', chain)
         self.assertIn('pad=1080:1920:40:460:black', chain)
@@ -621,23 +614,32 @@ class SubtitleTest(unittest.TestCase):
         self.assertEqual(r.ass_time(25), '0:00:01.00')
         self.assertEqual(r.ass_time(90001), '1:00:00.04')
 
-    def test_ass_file(self):
-        request = {**styled('natur', 10), 'hook': 'Wie ich schlafe {x}'}
+    def test_natur_ass(self):
         plan = {'frames': 270, 'readings': [0]}
-        ass = r.build_ass(request, plan, {'a0': [[0, 300, 'Der'], [400, 700, 'Herr.']]}, 1080, 1920)
+        ass = r.build_ass(styled('natur', 10, hook='x'), plan, {'a0': [[0, 300, 'Der'], [400, 700, 'Herr.']]}, 1080, 1920)
         self.assertIn('PlayResX: 1080', ass)
         self.assertIn('Dialogue: 1,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der {\\alpha&HFF&}Herr.', ass)
         self.assertIn('Dialogue: 1,0:00:00.40,0:00:01.92,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der Herr.', ass)
-        self.assertIn('Wie ich schlafe (x)', ass)
         self.assertIn('Dialogue: 0,0:00:00.00,0:00:10.80,Shape', ass)
-        self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1510)}@hoffnungaufjesus', ass)
-        self.assertIn('0:00:03.00,Hook', ass)
+        self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1415)}@hoffnungaufjesus', ass)
+        self.assertNotIn('Hook', ass)
 
-    def test_jesus_ass_has_no_square_and_no_hook_when_empty(self):
-        ass = r.build_ass(styled('jesus', 10, hook=''), {'frames': 100, 'readings': [0]}, {}, 1080, 1920)
-        self.assertNotIn(',Shape,', ass)
-        self.assertNotIn(',Hook,', ass)
+    def test_fades_from_and_to_black(self):
+        ass = r.build_ass(styled('natur', 10), {'frames': 270, 'readings': [0]}, {}, 1080, 1920)
+        self.assertIn('Dialogue: 9,0:00:00.00,0:00:01.00,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(0,1000)\\p1}m 0 0 l 1080 0 l 1080 1920 l 0 1920', ass)
+        self.assertIn('Dialogue: 9,0:00:09.28,0:00:10.80,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(1480,0)\\p1}', ass)
+        short = r.build_ass(styled('natur', 1), {'frames': 10, 'readings': [0]}, {}, 1080, 1920)
+        self.assertIn('Dialogue: 9,0:00:00.00,0:00:00.40,Shape', short)
+
+    def test_jesus_ass_has_handle_and_fades_but_no_subtitles(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            ass = r.build_ass(styled('jesus', 10), {'frames': 100, 'readings': [0]},
+                              {'a0': [[0, 300, 'Der']]}, 1080, 1920)
+        self.assertNotIn(',Sub,,', ass)
+        self.assertEqual(ass.count(',Shape,'), 2)
         self.assertIn('\\pos(540,1786)}@hoffnungaufjesus', ass)
+        self.assertEqual(out.getvalue(), '')
 
     def test_words_file_is_optional(self):
         with tempfile.TemporaryDirectory() as folder:

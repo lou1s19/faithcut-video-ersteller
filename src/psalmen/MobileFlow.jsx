@@ -4,12 +4,12 @@ import Sequence from "./Sequence";
 import { download, time } from "./api";
 import MediaStep from "./MediaStep";
 import CopyHelpers from "./CopyHelpers";
-import { HOOK_SUGGESTIONS, PLATFORMS, STYLES, THEMES, creditText, platformDefaults, stockCredits } from "./selection";
+import { PLATFORMS, STYLES, THEMES, creditText, platformDefaults, stockCredits } from "./selection";
 
 export default function MobileFlow(props) {
   const {
     rows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
-    style, chooseStyle, hook, setHook, pick, message, setMessage, background, setBackground, music,
+    style, chooseStyle, pick, message, setMessage, background, setBackground, music,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
@@ -50,14 +50,6 @@ export default function MobileFlow(props) {
       <MediaStep {...{ style, background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }} />
       <section className="panel step create-step"><span className="step-number">3</span><h2>Video erstellen</h2>
         <p className="hint">{format === "landscape" ? "16:9" : "9:16"}{platform === "tiktok" ? ` · Stil ${STYLES[style].label}` : ""} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
-        {style !== "ruhig" && <div className="hook-field">
-          <label>Einstiegssatz oben, die ersten 3 Sekunden (leer lassen für keinen)
-            <input type="text" maxLength={80} value={hook} onChange={(e) => setHook(e.target.value)} placeholder="Zum Beispiel: Hör das vor dem Einschlafen" />
-          </label>
-          <div className="hook-chips" role="group" aria-label="Vorschläge für den Einstiegssatz">
-            {HOOK_SUGGESTIONS.map((text) => <button key={text} type="button" className={hook === text ? "chosen" : ""} aria-pressed={hook === text} onClick={() => setHook(hook === text ? "" : text)}>{text}</button>)}
-          </div>
-        </div>}
         <button className="primary create-button" disabled={!clips.length || job?.status === "running"} onClick={render}>
           {job?.status === "running" ? "Video wird erstellt …" : "Video erstellen"}</button>
         {job && <div className="job-state" role="status"><span>{job.message}</span>

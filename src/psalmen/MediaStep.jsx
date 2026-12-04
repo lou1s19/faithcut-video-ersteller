@@ -65,8 +65,8 @@ function MusicList({ tracks, music, chooseMusic, addMusic, musicUpload, deleteMu
 }
 
 const STYLE_BACKGROUND = {
-  jesus: "Die Jesus-Gemälde wechseln automatisch im Takt.",
-  natur: "Die Naturvideos wechseln automatisch alle fünf Sekunden.",
+  jesus: "Die Jesus-Bilder wechseln etwa alle fünf Sekunden mit sanfter Überblendung.",
+  natur: "Die Naturvideos wechseln etwa alle fünf Sekunden mit sanfter Überblendung.",
 };
 
 export default function MediaStep({ style = "ruhig", background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }) {

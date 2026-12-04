@@ -222,10 +222,6 @@ export function validateRender(request, rowsById) {
     throw new HttpError(400, "Bitte Eingaben prüfen.");
   if (styled && format !== "portrait")
     throw new HttpError(400, "Diesen Stil gibt es nur im Hochformat.");
-  const hook = !styled || request.hook == null
-    ? ""
-    : String(request.hook).replace(CONTROL_CHARS, " ").replace(/ {2,}/g, " ").trim();
-  if ([...hook].length > 80) throw new HttpError(400, "Der Einstiegssatz darf höchstens 80 Zeichen haben.");
   for (const media of [request.background, request.music])
     if (media != null && !isMediaName(media))
       throw new HttpError(400, "Ungültige Mediendatei.");
@@ -249,7 +245,6 @@ export function validateRender(request, rowsById) {
   return {
     clips: cleanClips,
     style,
-    hook: hook || null,
     background: styled ? null : request.background || null,
     music: request.music || null,
     mode,

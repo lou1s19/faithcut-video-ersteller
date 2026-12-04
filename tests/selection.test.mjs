@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOOK_SUGGESTIONS, STYLES, choosePsalms, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
+import { STYLES, choosePsalms, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
 
 const row = (n, duration = 120) => ({
   id: String(n), filename: `PSA_${String(n).padStart(3, "0")}.mp3`,
@@ -95,8 +95,8 @@ describe("TikTok styles", () => {
     expect(choosePsalms(rows, "Ruhe", 1, () => 0.4).length).toBe(1);
     expect(choosePsalms(rows, "Ruhe", 1, () => 0.4, "natur").length).toBe(2);
   });
-  it("offers three hook suggestions within the 80 character limit", () => {
-    expect(HOOK_SUGGESTIONS).toHaveLength(3);
-    expect(HOOK_SUGGESTIONS.every((text) => text.length <= 80 && !/[–—]/.test(text))).toBe(true);
+  it("describes every style in one line without dashes", () => {
+    expect(STYLES.jesus.hint).toMatch(/CapCut/);
+    expect(Object.values(STYLES).every((item) => item.hint && !/[–—]/.test(item.hint))).toBe(true);
   });
 });

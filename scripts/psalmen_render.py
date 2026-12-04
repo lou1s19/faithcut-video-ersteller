@@ -44,14 +44,11 @@ WORDS_FILE = 'words.json'
 # Must match STYLE_PACING in src/psalmen/selection.js.
 STYLE_PAUSE_SECONDS = 1.0
 STYLE_TAIL_SECONDS = 0.8
-JESUS_SHOT_FRAMES = 35
-JESUS_FLASH_FRAMES = 10
+STYLE_SHOT_FRAMES = 125
+STYLE_XFADE_FRAMES = 20
 JESUS_ZOOM = 0.04
-# The flash shot: darker and pushed towards red in one YUV lookup.
-FLASH = "lutyuv=y='val*0.68':u='(val-128)*0.85+121':v='(val-128)*0.9+146'"
-NATUR_SHOT_FRAMES = 125
-NATUR_XFADE_FRAMES = 10
-HOOK_SECONDS = 3
+FADE_IN_FRAMES = 25
+FADE_OUT_FRAMES = 38
 SERIF = 'Liberation Serif'
 SANS = 'DejaVu Sans'
 ENCODE = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
@@ -651,8 +648,8 @@ def fetch_backgrounds(request, work, index):
         for name in needed['tiktok']:
             download(TIKTOK_RELEASE, name + '*', incoming)
             assemble(incoming, name, work / 'tiktok' / name)
-        if subprocess.run(['gh', 'release', 'download', 'psalmen-audio', '-p', WORDS_FILE, '-D', str(work),
-                           '--clobber']).returncode:
+        if request_style(request) == 'natur' and subprocess.run(
+                ['gh', 'release', 'download', 'psalmen-audio', '-p', WORDS_FILE, '-D', str(work), '--clobber']).returncode:
             print(f'::warning::{WORDS_FILE} fehlt, das Video bekommt keine Untertitel.', flush=True)
 
 
@@ -723,30 +720,19 @@ def no_repeat_order(count, rng):
         last = deck[-1]
 
 
-def jesus_shots(total_frames, files, order):
-    shots, frame, flash = [], 0, False
-    while frame < total_frames:
-        length = JESUS_FLASH_FRAMES if flash else JESUS_SHOT_FRAMES
-        rest = total_frames - frame
-        if rest - length < JESUS_FLASH_FRAMES // 2:
-            length = rest
-        shots.append({'kind': 'shot', 'start': frame, 'frames': length, 'head': 0, 'tail': 0,
-                      'file': files[next(order)], 'source': 'kenburns', 'flash': flash, 'zoom': JESUS_ZOOM})
-        frame += length
-        flash = not flash
-    return shots
-
-
-def natur_shots(total_frames, files, order):
-    count = max(1, round(total_frames / NATUR_SHOT_FRAMES))
-    xfade = NATUR_XFADE_FRAMES if count > 1 else 0
+def style_shots(total_frames, files, order, source):
+    count = max(1, round(total_frames / STYLE_SHOT_FRAMES))
+    xfade = STYLE_XFADE_FRAMES if count > 1 else 0
     starts = [round(i * total_frames / count) for i in range(count)]
     shots = []
     for i, start in enumerate(starts):
         last = i == count - 1
         end = total_frames if last else starts[i + 1] + xfade
-        shots.append({'kind': 'shot', 'start': start, 'frames': end - start, 'head': xfade if i else 0,
-                      'tail': 0 if last else xfade, 'file': files[next(order)], 'source': 'video', 'flash': False})
+        shot = {'kind': 'shot', 'start': start, 'frames': end - start, 'head': xfade if i else 0,
+                'tail': 0 if last else xfade, 'file': files[next(order)], 'source': source}
+        if source == 'kenburns':
+            shot['zoom'] = JESUS_ZOOM
+        shots.append(shot)
     return shots, xfade
 
 
@@ -760,10 +746,7 @@ def style_timeline(lengths, style, files, seed):
     total = cursor - STYLE_PAUSE_SECONDS + STYLE_TAIL_SECONDS if lengths else 0
     total_frames = round(total * FPS)
     order = no_repeat_order(len(files), random.Random(f'{style}:{seed}'))
-    if style == 'jesus':
-        segments, xfade = jesus_shots(total_frames, files, order), 0
-    else:
-        segments, xfade = natur_shots(total_frames, files, order)
+    segments, xfade = style_shots(total_frames, files, order, 'kenburns' if style == 'jesus' else 'video')
     return {'total': total, 'frames': total_frames, 'xfade': xfade, 'segments': segments,
             'readings': readings, 'pacing': (0, STYLE_PAUSE_SECONDS, STYLE_TAIL_SECONDS)}
 
@@ -782,8 +765,6 @@ def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0
         chain = base_filter('video', side, side, frames, first, loop_at) + f',pad={width}:{height}:{x}:{y}:black'
     # Video time, not segment time: one subtitle file serves every piece of every chunk.
     chain += f',trim=end_frame={end - first},setpts=PTS-STARTPTS+{segment["start"] + first}/({FPS}*TB)'
-    if segment.get('flash'):
-        chain += ',' + FLASH
     if subtitles:
         chain += f",ass=filename='{escape_path(subtitles)}'"
     return chain + ',setpts=PTS-STARTPTS,format=yuv420p'
@@ -867,15 +848,6 @@ def ass_time(frame):
     return f'{centis // 360000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}'
 
 
-def rounded_rect(x, y, w, h, r):
-    k = r * 0.4477
-    pts = [f'm {x + r} {y}', f'l {x + w - r} {y}', f'b {x + w - k} {y} {x + w} {y + k} {x + w} {y + r}',
-           f'l {x + w} {y + h - r}', f'b {x + w} {y + h - k} {x + w - k} {y + h} {x + w - r} {y + h}',
-           f'l {x + r} {y + h}', f'b {x + k} {y + h} {x} {y + h - k} {x} {y + h - r}',
-           f'l {x} {y + r}', f'b {x} {y + k} {x + k} {y} {x + r} {y}']
-    return ' '.join(pts)
-
-
 def corner_masks(side, x, y, r):
     """Black corners over the square: rounded corners without an alpha mask input."""
     k = r * 0.4477
@@ -887,40 +859,28 @@ def corner_masks(side, x, y, r):
     return ' '.join(shapes)
 
 
-def hook_events(hook, width, height):
-    u = width / 1080
-    size = round(44 * u)
-    lines = textwrap.wrap(hook, 26) or [hook]
-    pad_x, pad_y = round(36 * u), round(22 * u)
-    # libass cannot size a box to its text, so the bar width is estimated from the longest line.
-    w = min(width - round(80 * u), round(max(len(line) for line in lines) * size * 0.56) + 2 * pad_x)
-    h = round(len(lines) * size * 1.25) + 2 * pad_y
-    cx, cy = width // 2, round(height * 0.12)
-    end = HOOK_SECONDS * FPS
-    bar = rounded_rect(cx - w // 2, cy - h // 2, w, h, min(round(26 * u), h // 2))
-    text = '\\N'.join(lines)
-    return [(2, 0, end, 'Shape', f'{{\\an7\\pos(0,0)\\1c&HFFFFFF&\\fad(0,250)\\p1}}{bar}'),
-            (3, 0, end, 'Hook', f'{{\\an5\\pos({cx},{cy})\\fad(0,250)}}{text}')]
-
-
 def build_ass(request, plan, words, width, height):
     style = request_style(request)
     u = width / 1080
-    if style == 'jesus':
-        text_y, text_size, handle_y = round(height * 0.62), round(74 * u), round(height * 0.93)
-    else:
-        side, x, y = natur_square(width, height)
-        text_y, text_size, handle_y = y + side // 2, round(60 * u), y + side + round(50 * u)
     total = plan['frames']
     events = []
-    if style == 'natur':
+    if style == 'jesus':
+        handle_y = round(height * 0.93)
+        lines = []
+    else:
+        side, x, y = natur_square(width, height)
+        text_y, handle_y = y + side // 2, y + side - round(45 * u)
         events.append((0, 0, total, 'Shape', f'{{\\an7\\pos(0,0)\\p1}}{corner_masks(side, x, y, round(60 * u))}'))
+        lines = subtitle_lines(request, plan, words)
     handle = clean_text(request.get('channel') or CHANNEL_HANDLE)
     events.append((1, 0, total, 'Handle', f'{{\\an5\\pos({width // 2},{handle_y})}}{handle}'))
-    hook = clean_text(request.get('hook') or '')
-    if hook:
-        events += hook_events(hook, width, height)
-    for line in subtitle_lines(request, plan, words):
+    # Fades as black ASS layers in video time, so they survive any chunk cut.
+    black = f'm 0 0 l {width} 0 l {width} {height} l 0 {height}'
+    fade_in, fade_out = min(FADE_IN_FRAMES, total), min(FADE_OUT_FRAMES, total)
+    events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
+    events.append((9, total - fade_out, total, 'Shape',
+                   f'{{\\an7\\pos(0,0)\\fad({(fade_out - 1) * 1000 // FPS},0)\\p1}}{black}'))
+    for line in lines:
         texts = [text for _, text in line['words']]
         for start, stop, visible in line_events(line):
             shown = ' '.join(texts[:visible])
@@ -928,10 +888,9 @@ def build_ass(request, plan, words, width, height):
             body = shown + (' {\\alpha&HFF&}' + hidden if hidden else '')
             events.append((1, start, stop, 'Sub', f'{{\\an5\\pos({width // 2},{text_y})\\blur3}}{body}'))
     styles = [
-        f'Sub,{SERIF},{text_size},&H00FFFFFF,&H00FFFFFF,&H64000000,&H8C000000,0,0,0,0,100,100,0,0,1,'
+        f'Sub,{SERIF},{round(60 * u)},&H00FFFFFF,&H00FFFFFF,&H64000000,&H8C000000,0,0,0,0,100,100,0,0,1,'
         f'{max(1, round(2 * u))},{max(1, round(2 * u))},5,{round(60 * u)},{round(60 * u)},0,1',
         f'Handle,{SANS},{round(28 * u)},&H80FFFFFF,&H80FFFFFF,&HFF000000,&HB4000000,0,0,0,0,100,100,0,0,1,0,1,5,0,0,0,1',
-        f'Hook,{SANS},{round(44 * u)},&H00111111,&H00111111,&HFF000000,&HFF000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
         f'Shape,{SANS},20,&H00000000,&H00000000,&HFF000000,&HFF000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1',
     ]
     head = ['[Script Info]', 'ScriptType: v4.00+', f'PlayResX: {width}', f'PlayResY: {height}', 'WrapStyle: 0',

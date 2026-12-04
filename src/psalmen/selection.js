@@ -16,15 +16,9 @@ export function platformDefaults(platform) {
 
 export const STYLES = {
   ruhig: { label: "Ruhig", hint: "Naturbild mit Psalmtitel wie auf YouTube, nur hochkant." },
-  jesus: { label: "Jesus", hint: "Jesus-Gemälde im schnellen Wechsel, Text erscheint Wort für Wort." },
-  natur: { label: "Natur", hint: "Naturvideo im Quadrat auf Schwarz, Text erscheint Wort für Wort." },
+  jesus: { label: "Jesus", hint: "Jesus-Bilder im Hintergrund, ruhige Übergänge, Text machst du in CapCut." },
+  natur: { label: "Natur", hint: "Naturvideos im Fenster, Text Wort für Wort." },
 };
-
-export const HOOK_SUGGESTIONS = [
-  "Wie ich schlafe, während ich das höre …",
-  "Hör das, bevor du heute einschläfst",
-  "Gott hat dir heute etwas zu sagen",
-];
 
 export function knownStyle(style) {
   return Object.hasOwn(STYLES, style) ? style : "ruhig";

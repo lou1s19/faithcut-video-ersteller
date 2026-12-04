@@ -140,18 +140,15 @@ describe("background plan and channel", () => {
     expect(() => validateRender({ clips: [{ ...clip, end: 14_390 }], relaxation: true }, long)).toThrow(/vier Stunden/);
     expect(validateRender({ clips: [{ ...clip, end: 14_390 }] }, long).relaxation).toBe(false);
   });
-  it("validates the TikTok style and its hook", () => {
+  it("validates the TikTok style", () => {
     const tiktok = { clips: [clip], format: "portrait" };
-    expect(validateRender(tiktok, rows)).toMatchObject({ style: "ruhig", hook: null });
-    const natur = validateRender({ ...tiktok, style: "natur", hook: " Wie ich\n\tschlafe\u0000 … ", relaxation: true,
+    expect(validateRender(tiktok, rows).style).toBe("ruhig");
+    const natur = validateRender({ ...tiktok, style: "natur", hook: "Hallo", relaxation: true,
       background: "d".repeat(32) + ".jpg", backgroundPlan: ["pb-photo-1"] }, rows);
-    expect(natur).toMatchObject({ style: "natur", hook: "Wie ich schlafe …", relaxation: false, background: null, backgroundPlan: null });
-    expect(validateRender({ ...tiktok, style: "jesus", hook: "  " }, rows).hook).toBeNull();
-    expect(validateRender({ ...tiktok, style: "jesus", hook: "ä".repeat(80) }, rows).hook).toHaveLength(80);
-    expect(() => validateRender({ ...tiktok, style: "jesus", hook: "x".repeat(81) }, rows)).toThrow(/80 Zeichen/);
+    expect(natur).toMatchObject({ style: "natur", relaxation: false, background: null, backgroundPlan: null });
+    expect(natur).not.toHaveProperty("hook");
     expect(() => validateRender({ ...tiktok, style: "disco" }, rows)).toThrow(/Videostil/);
     expect(() => validateRender({ clips: [clip], style: "natur" }, rows)).toThrow(/Hochformat/);
-    expect(validateRender({ ...tiktok, style: "ruhig", hook: "Hallo" }, rows).hook).toBeNull();
   });
   it("counts the short TikTok pauses toward the limit", () => {
     const long = new Map([[row.id, { ...row, duration: 14_400 }]]);
