@@ -193,14 +193,13 @@ def segment_filter(width, height, kind, segment, title_file, handle_file, card, 
     chain = (base_filter(kind, width, height, frames, first, loop_at)
              + f',trim=end_frame={end - first},setpts=PTS-STARTPTS+{first}/({FPS}*TB)')
     window = segment['text']
-    if card:
-        size_text, y = int(width * .036), '(h-text_h)/2'
-    else:
-        size_text, y = int(width * .031), '(h-text_h)/2+h*0.25'
+    # Sized on the short side so a 9:16 TikTok gets the same readable text as a 16:9 video.
+    short = min(width, height)
+    size_text, y = int(short * (.064 if card else .058)), '(h-text_h)/2'
     chain += ',' + drawtext(title_file, 'serif', size_text, TEXT_COLOR, y,
                             'shadowcolor=black@0.6:shadowx=0:shadowy=3:borderw=2:bordercolor=black@0.35',
                             fade_alpha(*window), (window[0], window[1]))
-    chain += ',' + drawtext(handle_file, 'sans', max(10, int(width * .014)), f'{TEXT_COLOR}@0.7',
+    chain += ',' + drawtext(handle_file, 'sans', max(10, int(short * .025)), f'{TEXT_COLOR}@0.7',
                             'h*0.92-text_h/2', 'shadowcolor=black@0.35:shadowx=1:shadowy=1')
     if relaxing and segment['kind'] == 'intro':
         chain += ',fade=t=in:st=0:d=1.5'
