@@ -391,6 +391,13 @@ class MusicTest(unittest.TestCase):
         self.assertIn('afade=t=in:st=0:d=3', mix)
         self.assertIn('afade=t=out:st=96.000:d=4', mix)
         self.assertIn('amix=inputs=2:duration=first', mix)
+        self.assertNotIn('loudnorm', mix)
+
+    def test_tiktok_styles_are_raised_to_tiktok_loudness(self):
+        for style in ('jesus', 'natur'):
+            mix = r.music_filter(0.12, 100, style)
+            self.assertIn('normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter', mix)
+        self.assertEqual(r.loudness_filter('ruhig'), '')
 
 
 class AssembleTest(unittest.TestCase):
@@ -561,6 +568,11 @@ class ShotFilterTest(unittest.TestCase):
         self.assertIn('setpts=PTS-STARTPTS+175/(25*TB)', chain)
         self.assertNotIn('ass=', chain)
         self.assertEqual(r.natur_square(720, 1280), (666, 27, 307))
+        self.assertNotIn('transpose', chain)
+
+    def test_sideways_clips_are_turned_upright_before_the_crop(self):
+        shot = {'start': 0, 'frames': 125, 'file': sorted(r.SIDEWAYS_CLIPS)[0]}
+        self.assertTrue(r.shot_filter(1080, 1920, 'video', shot, None, 0, 125).startswith('transpose=2,scale=1000:1000'))
 
 
 class SubtitleTest(unittest.TestCase):
@@ -618,11 +630,21 @@ class SubtitleTest(unittest.TestCase):
         plan = {'frames': 270, 'readings': [0]}
         ass = r.build_ass(styled('natur', 10), plan, {'a0': [[0, 300, 'Der'], [400, 700, 'Herr.']]}, 1080, 1920)
         self.assertIn('PlayResX: 1080', ass)
-        self.assertIn('Dialogue: 1,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der {\\alpha&HFF&}Herr.', ass)
-        self.assertIn('Dialogue: 1,0:00:00.40,0:00:01.92,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der Herr.', ass)
+        self.assertIn('Dialogue: 1,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur1}Der {\\alpha&HFF&}Herr.', ass)
+        self.assertIn('Dialogue: 1,0:00:00.40,0:00:01.92,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur1}Der Herr.', ass)
         self.assertIn('Dialogue: 0,0:00:00.00,0:00:10.80,Shape', ass)
         self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1415)}@hoffnungaufjesus', ass)
         self.assertNotIn(',Hook,', ass)
+        self.assertIn('Style: Sub,Liberation Serif,78,', ass)
+
+    def test_subtitles_wait_for_the_intro_picture_to_end(self):
+        plan = {'frames': 270, 'readings': [1.0], 'segments': [{'source': 'intro'}, {'source': 'video'}]}
+        words = {'a0': [[0, 300, 'Der'], [400, 700, 'Herr'], [2200, 2500, 'ist.']]}
+        ass = r.build_ass(styled('natur', 10, intro='f' * 32 + '.jpg'), plan, words, 1080, 1920)
+        subs = [line for line in ass.splitlines() if ',Sub,,' in line]
+        self.assertEqual(len(subs), 1)
+        self.assertIn('Dialogue: 1,0:00:03.20,', subs[0])
+        self.assertTrue(subs[0].endswith('}ist.'))
 
     def test_fades_from_and_to_black(self):
         ass = r.build_ass(styled('natur', 10), {'frames': 270, 'readings': [0]}, {}, 1080, 1920)

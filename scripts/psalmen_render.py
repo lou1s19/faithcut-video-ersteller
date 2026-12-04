@@ -58,6 +58,10 @@ STARTS_FILE = 'starts.json'
 # The heading ends shortly before the body starts; this keeps the breath before the first word.
 BODY_START_MARGIN = 0.15
 FADE_OUT_FRAMES = 38
+# Clips that lie on their side in the psalmen-tiktok release (landscape footage saved as portrait).
+SIDEWAYS_CLIPS = {'tv-6bdea94b108e.mp4', 'tv-6b1e6681b10f.mp4', 'tv-2bff7ae30d16.mp4', 'tv-8b415894fdfb.mp4'}
+# TikTok plays next to loud videos; the readings alone sit near -24 LUFS.
+STYLE_LOUDNESS = 'loudnorm=I=-16:TP=-1.5:LRA=11'
 SERIF = 'Liberation Serif'
 SANS = 'DejaVu Sans'
 ENCODE = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
@@ -411,12 +415,18 @@ def render_audio(request, work, lengths, pacing):
     return combined
 
 
-def music_filter(volume, total):
+def loudness_filter(style):
+    """loudnorm works at 192 kHz internally, so the rate is set back afterwards."""
+    return '' if style == 'ruhig' else f'{STYLE_LOUDNESS},aresample={SAMPLE_RATE}'
+
+
+def music_filter(volume, total, style='ruhig'):
     fade_out = max(0.0, total - 4)
+    loud = loudness_filter(style)
     return (f'[1:a]aresample={SAMPLE_RATE},volume={volume},afade=t=in:st=0:d=3,'
             f'afade=t=out:st={fade_out:.3f}:d=4[music];'
             '[0:a][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,'
-            'alimiter=limit=0.95[a]')
+            + (loud + ',' if loud else '') + 'alimiter=limit=0.95[a]')
 
 
 def request_style(request):
@@ -593,14 +603,17 @@ def render_chunk(request, work, output, index):
 def render_sound(request, work, output):
     _, lengths, plan = request_plan(request)
     speech = render_audio(request, work, lengths, plan['pacing'])
+    style = request_style(request)
     args = ['-i', str(speech)]
     if request.get('music'):
         args += ['-stream_loop', '-1', '-i', str(work / request['music']),
-                 '-filter_complex', music_filter(request['volume'], plan['total']), '-map', '[a]']
+                 '-filter_complex', music_filter(request['volume'], plan['total'], style), '-map', '[a]']
     else:
         args += ['-map', '0:a']
+        if loudness_filter(style):
+            args += ['-af', loudness_filter(style)]
     output.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg([*args, '-c:a', 'aac', '-b:a', '192k', str(output)])
+    ffmpeg([*args, '-ar', str(SAMPLE_RATE), '-c:a', 'aac', '-b:a', '192k', str(output)])
 
 
 def finish(request, chunks, sound, output):
@@ -837,7 +850,9 @@ def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0
         chain = base_filter('kenburns', width, height, frames, first, zoom_by=segment['zoom'])
     else:
         side, x, y = natur_square(width, height)
-        chain = base_filter('video', side, side, frames, first, loop_at) + f',pad={width}:{height}:{x}:{y}:black'
+        upright = 'transpose=2,' if segment.get('file') in SIDEWAYS_CLIPS else ''
+        chain = (upright + base_filter('video', side, side, frames, first, loop_at)
+                 + f',pad={width}:{height}:{x}:{y}:black')
     # Video time, not segment time: one subtitle file serves every piece of every chunk.
     chain += f',trim=end_frame={end - first},setpts=PTS-STARTPTS+{segment["start"] + first}/({FPS}*TB)'
     if subtitles:
@@ -847,6 +862,7 @@ def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0
 
 LINE_WORDS = 4
 LINE_CHARS = 22
+SUB_SIZE = 78
 LINE_HOLD = 1.2
 PHRASE_END = '.,;:!?'
 
@@ -995,16 +1011,21 @@ def build_ass(request, plan, words, width, height):
     events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
     events.append((9, total - fade_out, total, 'Shape',
                    f'{{\\an7\\pos(0,0)\\fad({(fade_out - 1) * 1000 // FPS},0)\\p1}}{black}'))
+    # The intro picture carries the hook; subtitles start when the first clip blends in.
+    intro_end = INTRO_FRAMES if any(s.get('source') == 'intro' for s in plan.get('segments', [])) else 0
     for line in lines:
         texts = [text for _, text in line['words']]
         for start, stop, visible in line_events(line):
+            start = max(start, intro_end)
+            if stop <= start:
+                continue
             shown = ' '.join(texts[:visible])
             hidden = ' '.join(texts[visible:])
             body = shown + (' {\\alpha&HFF&}' + hidden if hidden else '')
-            events.append((1, start, stop, 'Sub', f'{{\\an5\\pos({width // 2},{text_y})\\blur3}}{body}'))
+            events.append((1, start, stop, 'Sub', f'{{\\an5\\pos({width // 2},{text_y})\\blur1}}{body}'))
     styles = [
-        f'Sub,{SERIF},{round(60 * u)},&H00FFFFFF,&H00FFFFFF,&H64000000,&H8C000000,0,0,0,0,100,100,0,0,1,'
-        f'{max(1, round(2 * u))},{max(1, round(2 * u))},5,{round(60 * u)},{round(60 * u)},0,1',
+        f'Sub,{SERIF},{round(SUB_SIZE * u)},&H00FFFFFF,&H00FFFFFF,&H30000000,&H50000000,-1,0,0,0,100,100,0,0,1,'
+        f'{max(1, round(3.5 * u))},{max(1, round(3 * u))},5,{round(60 * u)},{round(60 * u)},0,1',
         f'Handle,{SANS},{round(28 * u)},&H80FFFFFF,&H80FFFFFF,&HFF000000,&HB4000000,0,0,0,0,100,100,0,0,1,0,1,5,0,0,0,1',
         f'Hook,{SANS},{round(44 * u)},&H00111111,&H00111111,&HFF000000,&HFF000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
         f'Shape,{SANS},20,&H00000000,&H00000000,&HFF000000,&HFF000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1',
