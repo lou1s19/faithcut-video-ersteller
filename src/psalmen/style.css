@@ -526,3 +526,6 @@
 .psalmen-studio .music-add { justify-content: center; align-items: center; font-size: 14px; border-style: dashed; color: #ccc; }
 .psalmen-studio .credit-list { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.7; color: #ccc; overflow-wrap: anywhere; }
 .psalmen-studio .credit-list a { color: #ccc; }
+
+.music-uploading { flex-direction: column; align-items: stretch; gap: 6px; }
+.music-uploading progress { width: 100%; height: 6px; }

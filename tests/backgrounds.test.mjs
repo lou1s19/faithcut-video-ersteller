@@ -80,3 +80,15 @@ describe("credits", () => {
     expect(stockCredits(["pb-photo-1"], stock)[0]).toMatchObject({ kind: "Foto", author: "Anna", authorUrl: "https://pixabay.com/users/anna" });
   });
 });
+
+import { sameTrack } from "../src/psalmen/selection.js";
+describe("sameTrack", () => {
+  const tracks = [{ id: "a.m4a", name: "Jacob 1 hour.m4a" }];
+  it("finds an already uploaded file by name, ignoring case and spaces", () => {
+    expect(sameTrack(tracks, " jacob 1 hour.m4a")).toBe(tracks[0]);
+  });
+  it("returns null for a new file", () => {
+    expect(sameTrack(tracks, "regen.mp3")).toBeNull();
+    expect(sameTrack([], undefined)).toBeNull();
+  });
+});

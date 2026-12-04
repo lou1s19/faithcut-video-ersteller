@@ -131,3 +131,8 @@ export function creditText(plan, stock) {
     .map((credit) => `${credit.kind}: ${credit.author} (Pixabay) ${credit.sourceUrl}`.trim())
     .join("\n");
 }
+
+export function sameTrack(tracks, filename) {
+  const name = String(filename ?? "").trim().toLowerCase();
+  return tracks.find((track) => track.name?.trim().toLowerCase() === name) ?? null;
+}

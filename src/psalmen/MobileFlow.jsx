@@ -12,7 +12,7 @@ export default function MobileFlow(props) {
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
-    stock, plan, replan, tracks, chooseMusic, addMusic,
+    stock, plan, replan, tracks, chooseMusic, addMusic, musicUpload,
   } = props;
   const [advanced, setAdvanced] = useState(false);
   const credits = creditText(plan, stock);
@@ -36,7 +36,7 @@ export default function MobileFlow(props) {
           <button type="button" onClick={() => pick()}>Neu mischen</button></div>
         {clips.length > 0 && <p className="hint">{clips.map((clip) => clip.label).join(" · ")}</p>}
       </section>
-      <MediaStep {...{ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic }} />
+      <MediaStep {...{ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload }} />
       <section className="panel step create-step"><span className="step-number">3</span><h2>Video erstellen</h2>
         <p className="hint">{format === "landscape" ? "16:9" : "9:16"} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
         <button className="primary create-button" disabled={!clips.length || job?.status === "running"} onClick={render}>

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, planBackgrounds, videoSeconds, withEditorial } from "./selection";
+import { choosePsalms, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
 
@@ -24,6 +24,7 @@ export default function PsalmenStudio() {
   const [busy, setBusy] = useState(false);
   const [background, setBackground] = useState(null);
   const [music, setMusic] = useState(null);
+  const [musicUpload, setMusicUpload] = useState(null);
   const [mode, setMode] = useState("still");
   const [volume, setVolume] = useState(0.12);
   const [format, setFormat] = useState("landscape");
@@ -83,16 +84,24 @@ export default function PsalmenStudio() {
     try { localStorage.setItem(MUSIC_KEY, item?.id || ""); } catch {}
   }
   async function addMusic(file) {
-    if (!file) return;
+    if (!file || musicUpload) return;
+    const existing = sameTrack(tracks, file.name);
+    if (existing) {
+      chooseMusic(existing);
+      setMessage(`${file.name} ist schon in deiner Liste und jetzt ausgewählt.`);
+      return;
+    }
+    setMusicUpload({ name: file.name, progress: 0 });
     try {
-      setMessage(`${file.name} wird hochgeladen …`);
-      const uploaded = await uploadFile(file, "media");
+      const uploaded = await uploadFile(file, "media", {}, (progress) =>
+        setMusicUpload({ name: file.name, progress }));
       const item = { ...uploaded, type: "audio", uploadedAt: new Date().toISOString() };
       setTracks((current) => [item, ...current.filter((track) => track.id !== item.id)]);
       chooseMusic(item);
-      setMessage("");
     } catch (error) {
       setMessage(error.message);
+    } finally {
+      setMusicUpload(null);
     }
   }
   async function login(event) {
@@ -284,6 +293,6 @@ export default function PsalmenStudio() {
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
-    toggle, stock, plan, replan, tracks, chooseMusic, addMusic,
+    toggle, stock, plan, replan, tracks, chooseMusic, addMusic, musicUpload,
   }} />;
 }

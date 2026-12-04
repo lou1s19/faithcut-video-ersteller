@@ -19,7 +19,7 @@ function BackgroundStrip({ plan, stock, replan }) {
   </>;
 }
 
-function MusicList({ tracks, music, chooseMusic, addMusic }) {
+function MusicList({ tracks, music, chooseMusic, addMusic, musicUpload }) {
   const player = useRef(null);
   const [playing, setPlaying] = useState(null);
   useEffect(() => () => player.current?.pause(), []);
@@ -51,13 +51,18 @@ function MusicList({ tracks, music, chooseMusic, addMusic }) {
         </button>
       </div>;
     })}
-    <label className="file-button music-row music-add">Musik hinzufügen
-      <input type="file" accept="audio/*,.mp3,.m4a,.wav" onChange={(e) => { addMusic(e.target.files[0]); e.target.value = ""; }} />
-    </label>
+    {musicUpload
+      ? <div className="music-row music-uploading" role="status">
+          <span className="music-name">{musicUpload.name} wird hochgeladen · {Math.round(musicUpload.progress * 100)} %</span>
+          <progress max="1" value={musicUpload.progress} />
+        </div>
+      : <label className="file-button music-row music-add">Musik hinzufügen
+          <input type="file" accept="audio/*,.mp3,.m4a,.wav" onChange={(e) => { addMusic(e.target.files[0]); e.target.value = ""; }} />
+        </label>}
   </div>;
 }
 
-export default function MediaStep({ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic }) {
+export default function MediaStep({ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload }) {
   return <section className="panel step"><span className="step-number">2</span><h2>Bild und Musik</h2>
     <h3 className="step-subhead">Hintergrund</h3>
     <div className="background-choice">
@@ -74,6 +79,6 @@ export default function MediaStep({ background, setBackground, setMode, media, s
         ? <BackgroundStrip plan={plan} stock={stock} replan={replan} />
         : <p className="hint">Naturbilder werden noch geladen. Bis dahin bekommt das Video einen ruhigen, dunklen Hintergrund.</p>}
     <h3 className="step-subhead">Musik</h3>
-    <MusicList tracks={tracks} music={music} chooseMusic={chooseMusic} addMusic={addMusic} />
+    <MusicList tracks={tracks} music={music} chooseMusic={chooseMusic} addMusic={addMusic} musicUpload={musicUpload} />
   </section>;
 }

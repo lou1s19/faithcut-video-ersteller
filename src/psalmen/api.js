@@ -56,7 +56,7 @@ function audioDuration(file) {
 }
 
 // Vercel accepts at most 4.5 MB per request, so files travel in pieces.
-export async function uploadFile(file, kind, extra = {}) {
+export async function uploadFile(file, kind, extra = {}, onProgress = () => {}) {
   const meta = { kind, filename: file.name, size: file.size, ...extra };
   if (kind === "audio") {
     meta.sha256 = await sha256(file);
@@ -74,6 +74,7 @@ export async function uploadFile(file, kind, extra = {}) {
       headers: { "Content-Type": "application/octet-stream" },
       body: piece,
     });
+    onProgress((index + 1) / start.parts);
   }
   return api(
     `/uploads/${start.name}/finish`,
