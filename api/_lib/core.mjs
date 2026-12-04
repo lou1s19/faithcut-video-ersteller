@@ -250,29 +250,70 @@ export function validateRender(request, rowsById) {
 
 export const runTitle = (job) => `Psalmen-Video ${job}`;
 
-export function jobStatus(run, steps = []) {
-  if (!run)
-    return { status: "running", progress: 2, message: "Wartet auf GitHub …" };
-  if (run.status !== "completed") {
-    const done = steps.filter((s) => s.status === "completed").length;
-    const current = steps.find((s) => s.status === "in_progress");
-    const progress = steps.length ? Math.round((95 * done) / steps.length) : 5;
-    return {
-      status: "running",
-      progress: Math.max(progress, 5),
-      message:
-        run.status === "queued"
-          ? "In der Warteschlange bei GitHub …"
-          : `GitHub erstellt das Video${current ? ` (${current.name})` : ""} …`,
-    };
-  }
-  if (run.conclusion === "success")
-    return { status: "done", progress: 100, message: "Dein Video ist fertig." };
+const FAILED = new Set(["failure", "cancelled", "timed_out", "startup_failure"]);
+const UPLOAD_STEP = "Video hochladen";
+
+const stepShare = (job) => {
+  if (job.status === "completed") return 1;
+  const steps = job.steps || [];
+  if (job.status !== "in_progress" || !steps.length) return 0;
+  return steps.filter((s) => s.status === "completed").length / steps.length;
+};
+
+const failure = (url) => ({
+  status: "error",
+  progress: 100,
+  message: "Export fehlgeschlagen. Details stehen im GitHub-Protokoll.",
+  log: url,
+});
+
+// Single-job runs from before the fan-out still report by step until they are gone.
+function legacyStatus(run, steps) {
+  const done = steps.filter((s) => s.status === "completed").length;
+  const current = steps.find((s) => s.status === "in_progress");
   return {
-    status: "error",
-    progress: 100,
-    message: "Export fehlgeschlagen. Details stehen im GitHub-Protokoll.",
-    log: run.html_url,
+    status: "running",
+    progress: Math.max(steps.length ? Math.round((95 * done) / steps.length) : 5, 5),
+    message: `GitHub erstellt das Video${current ? ` (${current.name})` : ""} …`,
   };
 }
 
+// jobs: GitHub jobs of the run. Workflow job names: "Planen", "Teil <n>", "Ton", "Fertigstellen".
+export function jobStatus(run, jobs = []) {
+  if (!run)
+    return { status: "running", progress: 2, message: "Wartet auf GitHub …" };
+  if (run.status === "completed" && run.conclusion === "success")
+    return { status: "done", progress: 100, message: "Dein Video ist fertig." };
+  // Uploaded means downloadable, even if the cleanup step after it fails or is still running.
+  const last = jobs.find((job) => job.name === "Fertigstellen");
+  const upload = last?.steps?.find((step) => step.name === UPLOAD_STEP);
+  if (upload?.conclusion === "success")
+    return { status: "done", progress: 100, message: "Dein Video ist fertig." };
+  if (run.status === "completed") return failure(run.html_url);
+  if (run.status === "queued")
+    return { status: "running", progress: 5, message: "In der Warteschlange bei GitHub …" };
+  const broken = jobs.find((job) => FAILED.has(job.conclusion));
+  if (broken) return failure(broken.html_url || run.html_url);
+
+  const parts = jobs.filter((job) => /^Teil \d+$/.test(job.name));
+  const sound = jobs.find((job) => job.name === "Ton");
+  const plan = jobs.find((job) => job.name === "Planen");
+  if (!plan && !parts.length && !last)
+    return legacyStatus(run, jobs.flatMap((job) => job.steps || []));
+  if (last && last.status !== "queued" && last.status !== "waiting")
+    return {
+      status: "running",
+      progress: 85 + Math.round(14 * stepShare(last)),
+      message: "GitHub setzt das Video zusammen …",
+    };
+  if (!parts.length)
+    return { status: "running", progress: 5, message: "GitHub plant das Video …" };
+  const units = sound ? [...parts, sound] : parts;
+  const share = units.reduce((sum, job) => sum + stepShare(job), 0) / units.length;
+  const finished = parts.filter((job) => job.status === "completed").length;
+  return {
+    status: "running",
+    progress: 10 + Math.round(75 * share),
+    message: `GitHub erstellt das Video, ${finished} von ${parts.length} Teilen fertig …`,
+  };
+}

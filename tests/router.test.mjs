@@ -26,7 +26,7 @@ function fakeGitHub() {
     downloadUrl: async (assetId) => `https://signed.example/${assetId}`,
     dispatch: async (workflow, inputs) => state.dispatches.push({ workflow, inputs }),
     findRun: async () => ({ id: 9, status: "completed", conclusion: "success" }),
-    runSteps: async () => [],
+    runJobs: async () => [],
   };
 }
 
@@ -128,6 +128,19 @@ describe("render and downloads", () => {
     const job = "f".repeat(32);
     const result = await call("GET", `jobs/${job}`);
     expect(result.json.url).toBe(`/api/psalmen/exports/${job}`);
+  });
+  it("reads the jobs of a running fan-out run and links the upload once it is in the release", async () => {
+    const job = "e".repeat(32);
+    const asked = [];
+    gh.findRun = async () => ({ id: 7, status: "in_progress" });
+    gh.runJobs = async (runId) => {
+      asked.push(runId);
+      return [{ name: "Planen", status: "completed", steps: [] }, { name: "Teil 0", status: "completed", steps: [] },
+        { name: "Fertigstellen", status: "in_progress", steps: [{ name: "Video hochladen", status: "completed", conclusion: "success" }] }];
+    };
+    const result = await call("GET", `jobs/${job}`);
+    expect(asked).toEqual([7]);
+    expect(result.json).toMatchObject({ status: "done", url: `/api/psalmen/exports/${job}` });
   });
   it("redirects audio to a signed GitHub link", async () => {
     expect(await call("GET", `audio/${id}`)).toEqual({ status: 302, location: "https://signed.example/1" });

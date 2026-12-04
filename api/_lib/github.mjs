@@ -223,10 +223,10 @@ export function createGitHub({
     return workflow_runs.find((run) => run.display_title === title) || null;
   }
 
-  async function runSteps(runId) {
-    const { jobs } = await call(`/actions/runs/${runId}/jobs`);
-    return jobs.flatMap((job) => job.steps || []);
+  async function runJobs(runId) {
+    const { jobs } = await call(`/actions/runs/${runId}/jobs?filter=latest&per_page=100`);
+    return jobs;
   }
 
-  return { call, release, assets, existingAssets, cachedAssets, readJsonAsset, readLibrary, writeLibrary, upload, deleteAsset, downloadUrl, readCatalog, writeCatalog, dispatch, findRun, runSteps };
+  return { call, release, assets, existingAssets, cachedAssets, readJsonAsset, readLibrary, writeLibrary, upload, deleteAsset, downloadUrl, readCatalog, writeCatalog, dispatch, findRun, runJobs };
 }

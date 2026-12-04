@@ -157,14 +157,61 @@ describe("library helpers", () => {
 });
 
 describe("job status", () => {
-  it("reports waiting, progress, success and failure", () => {
+  const steps = (done, total) =>
+    Array.from({ length: total }, (_, i) => ({ name: `s${i}`, status: i < done ? "completed" : "queued" }));
+  const job = (name, status, extra = {}) => ({ name, status, steps: steps(status === "completed" ? 4 : 0, 4), ...extra });
+  const running = { status: "in_progress", html_url: "https://github.com/run" };
+
+  it("reports waiting, queue, success and failure of the whole run", () => {
     expect(jobStatus(null).message).toMatch(/Wartet/);
-    const running = jobStatus({ status: "in_progress" }, [{ status: "completed", name: "a" }, { status: "in_progress", name: "Video rendern" }, { status: "queued", name: "c" }, { status: "queued", name: "d" }]);
-    expect(running.progress).toBe(24);
-    expect(running.message).toContain("Video rendern");
+    expect(jobStatus({ status: "queued" }).message).toMatch(/Warteschlange/);
     expect(jobStatus({ status: "completed", conclusion: "success" }).status).toBe("done");
     const failed = jobStatus({ status: "completed", conclusion: "failure", html_url: "https://github.com/x" });
     expect(failed.status).toBe("error");
     expect(failed.log).toBe("https://github.com/x");
+  });
+
+  it("keeps step progress for single-job runs started before the fan-out", () => {
+    const old = jobStatus(running, [{ name: "render", status: "in_progress", steps: [{ status: "completed", name: "a" }, { status: "in_progress", name: "Video rendern" }, { status: "queued", name: "c" }, { status: "queued", name: "d" }] }]);
+    expect(old.progress).toBe(24);
+    expect(old.message).toContain("Video rendern");
+  });
+
+  it("plans first, then counts finished parts", () => {
+    expect(jobStatus(running, [job("Planen", "in_progress"), job("Ton", "in_progress")]).message).toMatch(/plant/);
+    const parts = [job("Planen", "completed"), job("Teil 0", "completed"), job("Teil 1", "completed"), job("Teil 2", "queued"),
+      { name: "Teil 3", status: "in_progress", steps: steps(2, 4) }, job("Ton", "completed"), job("Fertigstellen", "queued")];
+    const status = jobStatus(running, parts);
+    expect(status.status).toBe("running");
+    expect(status.message).toBe("GitHub erstellt das Video, 2 von 4 Teilen fertig …");
+    expect(status.progress).toBe(10 + Math.round((75 * 3.5) / 5));
+  });
+
+  it("assembles after all parts and is done as soon as the upload step succeeded", () => {
+    const parts = [job("Planen", "completed"), job("Teil 0", "completed"), job("Ton", "completed")];
+    const assembling = jobStatus(running, [...parts, { name: "Fertigstellen", status: "in_progress", steps: steps(2, 4) }]);
+    expect(assembling.message).toMatch(/zusammen/);
+    expect(assembling.progress).toBe(92);
+    const uploaded = jobStatus(running, [...parts, { name: "Fertigstellen", status: "in_progress", steps: [
+      { name: "Video hochladen", status: "completed", conclusion: "success" }, { name: "Alte Exporte aufräumen", status: "in_progress" }] }]);
+    expect(uploaded.status).toBe("done");
+    const cleanupFailed = jobStatus({ status: "completed", conclusion: "failure", html_url: "u" }, [...parts, { name: "Fertigstellen", status: "completed", conclusion: "failure", steps: [
+      { name: "Video hochladen", status: "completed", conclusion: "success" }, { name: "Alte Exporte aufräumen", status: "completed", conclusion: "failure" }] }]);
+    expect(cleanupFailed.status).toBe("done");
+  });
+
+  it("fails as soon as one part fails, without waiting for the run", () => {
+    const status = jobStatus(running, [job("Planen", "completed"), job("Teil 0", "completed", { conclusion: "failure", html_url: "https://github.com/job" }),
+      job("Teil 1", "in_progress"), job("Fertigstellen", "completed", { conclusion: "skipped" })]);
+    expect(status.status).toBe("error");
+    expect(status.log).toBe("https://github.com/job");
+  });
+
+  it("never runs backwards while parts finish", () => {
+    const at = (done) => jobStatus(running, [job("Planen", "completed"),
+      ...[0, 1, 2].map((i) => job(`Teil ${i}`, i < done ? "completed" : "queued")), job("Ton", "completed")]).progress;
+    expect(at(0)).toBeLessThan(at(1));
+    expect(at(1)).toBeLessThan(at(3));
+    expect(at(3)).toBeLessThanOrEqual(85);
   });
 });

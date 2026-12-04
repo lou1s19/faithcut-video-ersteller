@@ -41,6 +41,10 @@ function fakeRest() {
         ? new Response(null, { status: 302, headers: { location: `https://dl.example/${assetId}` } })
         : new Response("", { status: 404 });
     }
+    if (path.startsWith("/actions/runs/5/jobs?")) {
+      state.jobsQuery = path.split("?")[1];
+      return json({ total_count: 2, jobs: [{ name: "Planen", status: "completed" }, { name: "Teil 0", status: "queued" }] });
+    }
     if (url.startsWith("https://dl.example/")) {
       const body = state.bodies.get(Number(url.split("/").pop()));
       return body == null ? new Response("", { status: 404 }) : new Response(body);
@@ -154,5 +158,14 @@ describe("asset cache", () => {
     await gh.cachedAssets("psalmen-media");
     await gh.deleteAsset(5);
     expect(await gh.cachedAssets("psalmen-media")).toEqual([]);
+  });
+});
+
+describe("run jobs", () => {
+  it("returns every job of the run, not only the first page of 30", async () => {
+    const { state, gh } = fakeRest();
+    const jobs = await gh.runJobs(5);
+    expect(jobs.map((j) => j.name)).toEqual(["Planen", "Teil 0"]);
+    expect(state.jobsQuery).toContain("per_page=100");
   });
 });

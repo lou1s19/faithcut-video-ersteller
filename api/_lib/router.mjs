@@ -232,8 +232,8 @@ export async function route(request, { github, password }) {
   if (first === "jobs" && second && method === "GET") {
     if (!/^[a-f0-9]{32}$/.test(second)) throw new HttpError(404, "Export nicht gefunden.");
     const run = await gh.findRun(RENDER_WORKFLOW, runTitle(second));
-    const steps = run && run.status !== "completed" ? await gh.runSteps(run.id) : [];
-    const status = jobStatus(run, steps);
+    const jobs = run && run.conclusion !== "success" ? await gh.runJobs(run.id) : [];
+    const status = jobStatus(run, jobs);
     if (status.status === "done") status.url = `/api/psalmen/exports/${second}`;
     return ok(status);
   }
