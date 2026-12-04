@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-04 (4)
+- Render-Absturz behoben: Foto-Schleife im Filtergraph lief auf FFmpeg 6.1 ungebremst und füllte 8 GB RAM; Fotos jetzt einmal vorbereitet (Rohbild) und als gebremster Strom gelesen.
+- Render parallel: Planen → bis 17 „Teil“-Jobs (lange Psalmen werden geteilt, Zoom/Titel/Videoschleife laufen nahtlos weiter) → Fertigstellen (Ton parallel, nur Zusammenkleben). 30-Minuten-Video: vorher 38 min, jetzt ca. 3 min (gemessen 3:45, davon 75 s Warten auf einen freien Runner bei 19 Teilen).
+- Runner haben 2 CPUs und 7,9 GB RAM. Offen: Musik-Check (AudD), eigene Bilder im Pinterest-Stil.
+
 ## 2026-12-04 (3)
 - Musik-Upload mit Fortschrittsbalken, gleicher Dateiname wählt vorhandene Musik statt neu hochzuladen. Drei doppelte „jacob 1 hour.m4a“ gelöscht.
 - Löschen: Musik in der Liste (zweimal tippen), Bibelaudio im Bearbeiten-Fenster der Audiothek (neuer Endpunkt DELETE /api/psalmen/audio/<id>).

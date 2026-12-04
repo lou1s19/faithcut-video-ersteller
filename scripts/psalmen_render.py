@@ -22,7 +22,8 @@ CHANNEL_HANDLE = '@hoffnungaufjesus'
 # seconds per chunk is about one minute of rendering. 19 chunks plus the finish job that starts
 # alongside them stay within GitHub's 20 concurrent jobs.
 CHUNK_SECONDS = 90
-MAX_CHUNKS = 19
+# GitHub runs at most 20 jobs at once per account; with 19 parts one part waited 75 s for a runner.
+MAX_CHUNKS = 17
 # A looping stock video costs about twice the CPU of a Ken-Burns photo per frame (decode plus x264 on
 # real motion), so its frames count double when chunks are cut.
 VIDEO_WEIGHT = 2
