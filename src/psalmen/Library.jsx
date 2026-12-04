@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { api, json, time } from "./api";
 import { THEMES } from "./selection";
+import ConfirmDelete from "./ConfirmDelete";
 
-export function MetadataEditor({ row, onSave, onClose, report }) {
+export function MetadataEditor({ row, onSave, onClose, onDelete, report }) {
   const [draft, setDraft] = useState({ ...row });
   const [verseText, setVerseText] = useState(
     row.verses.map((v) => `${v.number}, ${v.start}, ${v.end}`).join("\n"),
@@ -79,6 +80,7 @@ export function MetadataEditor({ row, onSave, onClose, report }) {
       <div className="actions">
         <button onClick={save}>Speichern</button>
         <button onClick={onClose}>Schließen</button>
+        {onDelete && <ConfirmDelete label={row.title} onConfirm={() => onDelete(row)} />}
       </div>
     </section>
   );

@@ -104,6 +104,26 @@ export default function PsalmenStudio() {
       setMusicUpload(null);
     }
   }
+  async function deleteMusic(track) {
+    try {
+      await api(`/library/${encodeURIComponent(track.id)}`, { method: "DELETE" });
+      setTracks((current) => current.filter((item) => item.id !== track.id));
+      if (music?.id === track.id) chooseMusic(null);
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+  async function deleteRecording(row) {
+    try {
+      await api(`/audio/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+      setRows((current) => current.filter((item) => item.id !== row.id));
+      setClips((current) => current.filter((clip) => clip.id !== row.id));
+      setEditing(null);
+      setMessage(`${row.title} gelöscht.`);
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
   async function login(event) {
     event.preventDefault();
     try {
@@ -293,6 +313,6 @@ export default function PsalmenStudio() {
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
-    toggle, stock, plan, replan, tracks, chooseMusic, addMusic, musicUpload,
+    toggle, stock, plan, replan, tracks, chooseMusic, addMusic, musicUpload, deleteMusic, deleteRecording,
   }} />;
 }

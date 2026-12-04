@@ -187,3 +187,22 @@ describe("stock library", () => {
     await expect(call("GET", "stock", { withCookie: false })).rejects.toMatchObject({ status: 401 });
   });
 });
+
+describe("DELETE /audio/<id>", () => {
+  it("removes the catalog row and all files of the recording", async () => {
+    gh.state.assets["psalmen-audio"].push({ id: 2, name: `${id}.mp3.part000` }, { id: 3, name: `${"b".repeat(24)}.mp3` });
+    const response = await call("DELETE", `audio/${id}`);
+    expect(response.status).toBe(200);
+    expect(gh.state.catalog.some((row) => row.id === id)).toBe(false);
+    expect(gh.state.deleted.sort()).toEqual([1, 2]);
+  });
+  it("rejects unknown and malformed ids", async () => {
+    await expect(call("DELETE", `audio/${"c".repeat(24)}`)).rejects.toMatchObject({ status: 404 });
+    await expect(call("DELETE", "audio/..%2Fx")).rejects.toMatchObject({ status: 404 });
+    expect(gh.state.catalog).toHaveLength(1);
+  });
+  it("needs a login", async () => {
+    await expect(call("DELETE", `audio/${id}`, { withCookie: false })).rejects.toMatchObject({ status: 401 });
+  });
+});
+

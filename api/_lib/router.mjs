@@ -167,6 +167,17 @@ export async function route(request, { github, password }) {
     return redirect(await gh.downloadUrl(asset.id));
   }
 
+  if (first === "audio" && second && method === "DELETE") {
+    if (!/^[a-f0-9]{24}$/.test(second)) throw new HttpError(404, "Aufnahme fehlt.");
+    const rows = await gh.readCatalog();
+    const rest = rows.filter((row) => row.id !== second);
+    const files = (await gh.assets(AUDIO_TAG)).filter((a) => a.name.startsWith(second + "."));
+    if (rest.length === rows.length && !files.length) throw new HttpError(404, "Aufnahme fehlt.");
+    if (rest.length !== rows.length) await gh.writeCatalog(rest);
+    for (const file of files) await gh.deleteAsset(file.id);
+    return ok({ ok: true });
+  }
+
   if (first === "media" && second && method === "GET") {
     if (!isMediaName(second)) throw new HttpError(404, "Mediendatei fehlt.");
     const asset = (await gh.assets(tagForName(second))).find((a) => a.name === second);

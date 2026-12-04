@@ -12,7 +12,7 @@ export default function MobileFlow(props) {
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,
-    stock, plan, replan, tracks, chooseMusic, addMusic, musicUpload,
+    stock, plan, replan, tracks, chooseMusic, addMusic, musicUpload, deleteMusic,
   } = props;
   const [advanced, setAdvanced] = useState(false);
   const credits = creditText(plan, stock);
@@ -36,7 +36,7 @@ export default function MobileFlow(props) {
           <button type="button" onClick={() => pick()}>Neu mischen</button></div>
         {clips.length > 0 && <p className="hint">{clips.map((clip) => clip.label).join(" · ")}</p>}
       </section>
-      <MediaStep {...{ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload }} />
+      <MediaStep {...{ background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }} />
       <section className="panel step create-step"><span className="step-number">3</span><h2>Video erstellen</h2>
         <p className="hint">{format === "landscape" ? "16:9" : "9:16"} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
         <button className="primary create-button" disabled={!clips.length || job?.status === "running"} onClick={render}>
@@ -55,7 +55,7 @@ export default function MobileFlow(props) {
           upload={upload} busy={busy} translation={translation} setTranslation={setTranslation}
           collection={collection} setCollection={setCollection} random={random} />
         <div className="center"><Sequence clips={clips} rows={visibleRows} setClips={setClips} background={background} mode={mode} format={format} />
-          {editing && <MetadataEditor key={editing.id} row={editing} onSave={(row) => props.setRows((current) => current.map((item) => item.id === row.id ? row : item))} onClose={() => setEditing(null)} report={setMessage} />}
+          {editing && <MetadataEditor key={editing.id} row={editing} onSave={(row) => props.setRows((current) => current.map((item) => item.id === row.id ? row : item))} onClose={() => setEditing(null)} onDelete={props.deleteRecording} report={setMessage} />}
         </div>
         <aside className="panel settings"><h2>Bild und Ton</h2>
           <label>Darstellung<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="still">Standbild</option><option value="motion">Sanfte Bewegung</option><option value="video">Video</option></select></label>

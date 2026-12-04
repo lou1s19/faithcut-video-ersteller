@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04 (3)
+- Musik-Upload mit Fortschrittsbalken, gleicher Dateiname wählt vorhandene Musik statt neu hochzuladen. Drei doppelte „jacob 1 hour.m4a“ gelöscht.
+- Löschen: Musik in der Liste (zweimal tippen), Bibelaudio im Bearbeiten-Fenster der Audiothek (neuer Endpunkt DELETE /api/psalmen/audio/<id>).
+
 ## 2026-12-04 (2)
 - Schritt 2 „Bild und Musik“: Musikliste mit Probehören (library.json im Release psalmen-media), automatische Naturbilder/-videos je Psalm von Pixabay (Release psalmen-stock, Sync `scripts/stock-sync.mjs`, Workflow psalmen-stock.yml monatlich, Secret PIXABAY_API_KEY, Sicherung in ~/.secrets/pixabay-api-key.txt). Pexels gibt keine neuen API-Schlüssel aus.
 - Render: „Hoffnung für alle“ entfernt, unten „@hoffnungaufjesus“, Psalmtitel blendet ein/aus über die ganze Lesung, Überblendungen in den Pausen, einheitlicher Farblook, Ken-Burns für Fotos, Musik-Fades. Probevideo auf GitHub Actions: Länge exakt (114,01 s).
