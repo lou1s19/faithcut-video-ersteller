@@ -110,7 +110,10 @@ class BackgroundTest(unittest.TestCase):
         self.assertIn('scale=5760:3240', chain)
         self.assertIn('flags=lanczos', chain)
         self.assertIn(f"z='1+{r.KEN_BURNS_ZOOM}*on/100'", chain)
-        self.assertIn('d=101:s=1920x1080', chain)
+        # one output frame per looped input frame keeps RAM flat (d=frames filled 8 GB on the runner)
+        self.assertIn('loop=loop=-1:size=1', chain)
+        self.assertIn('d=1:s=1920x1080', chain)
+        self.assertLess(chain.index('loop=loop'), chain.index('zoompan'))
 
 
 class TextTest(unittest.TestCase):

@@ -158,11 +158,13 @@ def base_filter(kind, width, height, frames):
     if kind == 'kenburns':
         # zoompan crops at whole input pixels; working at 3x size keeps that rounding below a third
         # of an output pixel, so the slow zoom does not shake. Lanczos keeps small stock photos sharp.
+        # One input frame per output frame (loop + d=1): with d=frames, FFmpeg 6.1 on the runner
+        # queues every zoomed frame at once and the job dies at 8 GB RAM.
         big_w, big_h = width * 3, height * 3
         zoom = f'1+{KEN_BURNS_ZOOM}*on/{max(frames - 1, 1)}'
         return (f'scale={big_w}:{big_h}:force_original_aspect_ratio=increase:flags=lanczos,'
-                f'crop={big_w}:{big_h},setsar=1,{GRADE},'
-                f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={width}x{height}:fps={FPS}")
+                f'crop={big_w}:{big_h},setsar=1,{GRADE},loop=loop=-1:size=1,setpts=N/{FPS}/TB,'
+                f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={FPS}")
     cover = (f'scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,'
              f'crop={width}:{height},setsar=1')
     if kind == 'still':
