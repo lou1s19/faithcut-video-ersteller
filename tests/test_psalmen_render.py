@@ -117,8 +117,32 @@ class BackgroundTest(unittest.TestCase):
         self.assertIn('flags=lanczos', prepared)
         self.assertIn('scale=1920:1080', r.photo_filter('still', 1920, 1080))
         chain = r.base_filter('kenburns', 1920, 1080, 101)
-        self.assertIn(f"z='1+{r.KEN_BURNS_ZOOM}*on/100'", chain)
+        self.assertIn(f"z='1+{r.KEN_BURNS_ZOOM}*(on+0)/100'", chain)
         self.assertIn('d=1:s=1920x1080', chain)
+
+    def test_split_zoom_continues_where_the_piece_starts(self):
+        self.assertIn(f"z='1+{r.KEN_BURNS_ZOOM}*(on+40)/100'", r.base_filter('kenburns', 1920, 1080, 101, 40))
+
+    def test_split_video_continues_its_loop(self):
+        self.assertAlmostEqual(r.loop_start(250, 7.5), 2.5)
+        self.assertAlmostEqual(r.loop_start(0, 7.5), 0)
+        self.assertEqual(r.loop_start(250, 0), 0)
+        args = r.source_input('video', r.Path('v.mp4'), 4, 1920, 1080, 2.5)
+        self.assertEqual(args[:3], ['-copyts', '-stream_loop', '-1'])
+        self.assertAlmostEqual(float(args[args.index('-ss') + 1]), 2.5 - 1 / r.FPS)
+        self.assertEqual(r.source_input('video', r.Path('v.mp4'), 4, 1920, 1080, 0.01)[4], '0.000000')
+        chain = r.base_filter('video', 1920, 1080, 500, 250, 2.5)
+        self.assertIn('fps=25:start_time=0,trim=start_frame=62,', chain)
+
+    def test_split_titles_use_segment_time(self):
+        segment = r.timeline([10, 10], True)['segments'][1]
+        chain = r.segment_filter(1920, 1080, 'still', segment, Path('t'), Path('h'), False, True, 60, 200)
+        self.assertIn('trim=end_frame=140,setpts=PTS-STARTPTS+60/(25*TB),drawtext', chain)
+        self.assertIn(f"alpha='{r.fade_alpha(*segment['text'])}'", chain)
+        self.assertTrue(chain.endswith(',setpts=PTS-STARTPTS,format=yuv420p'))
+        outro = r.timeline([10, 10], True)['segments'][-1]
+        late = r.segment_filter(1920, 1080, 'color', outro, Path('t'), Path('h'), True, True, 150, outro['frames'])
+        self.assertIn(f"fade=t=out:st={outro['frames'] / r.FPS - 2.5:.3f}", late)
 
     def test_photos_are_read_as_paced_stream(self):
         # an endless loop filter inside the graph filled 8 GB RAM on the runner
@@ -134,127 +158,193 @@ class BackgroundTest(unittest.TestCase):
 
 
 def thirty_minutes(plan_ids=None):
-    lengths = [95, 140, 210, 180, 160, 75, 200, 130, 190, 170, 120, 70]
+    lengths = [95, 140, 357, 180, 160, 75, 200, 130, 190, 170, 120, 70]
     request = {'clips': clips(*lengths), 'relaxation': True, 'resolution': '1080', 'format': 'landscape'}
     if plan_ids:
         request['backgroundPlan'] = plan_ids(len(lengths))
     return request
 
 
+def global_frames(plan, chunks):
+    """Output frames each chunk produces, as (kind, segment, first, end) in chunk order."""
+    covered = []
+    for units in chunks:
+        for kind, position, first in r.chunk_sequence(plan, units):
+            segment = plan['segments'][position]
+            if kind == 'xfade':
+                covered.append((segment['start'], segment['start'] + segment['head']))
+            else:
+                end = next(p_end for part, p_first, p_end in
+                           (x for u in units if u[0] == position for x in r.unit_parts(segment, u[1], u[2]))
+                           if part == 'body' and p_first == first)
+                covered.append((segment['start'] + first, segment['start'] + end))
+    return covered
+
+
 class ChunkTest(unittest.TestCase):
-    def test_every_segment_lands_in_exactly_one_chunk(self):
-        weights = [3750, 120, 4100, 900, 900, 2500, 60, 3000, 77]
-        chunks = r.balance_chunks(weights, 4)
-        self.assertEqual(sorted(p for chunk in chunks for p in chunk), list(range(len(weights))))
-        for chunk in chunks:
-            self.assertEqual(chunk, sorted(chunk))
+    def setUp(self):
+        self.request = thirty_minutes(lambda n: ['pb-video-1' if i % 3 == 1 else 'pb-photo-1' for i in range(n)])
+        self.plan = r.request_plan(self.request)[2]
+        self.chunks = r.plan_chunks(self.request, self.plan)
 
-    def test_chunks_are_balanced(self):
-        weights = [3750, 120, 4100, 900, 900, 2500, 60, 3000, 77, 1800, 2200, 1400]
-        chunks = r.balance_chunks(weights, 5)
-        loads = [sum(weights[p] for p in chunk) for chunk in chunks]
-        # greedy longest-first never leaves a gap bigger than the largest single piece
-        self.assertLessEqual(max(loads) - min(loads), max(weights))
-        self.assertLess(max(loads), sum(weights) / 5 + max(weights))
-        self.assertEqual(r.balance_chunks([10, 10, 10, 10], 2), [[0, 2], [1, 3]])
+    def test_every_output_frame_comes_from_exactly_one_chunk(self):
+        covered = global_frames(self.plan, self.chunks)
+        self.assertEqual(covered[0][0], 0)
+        self.assertEqual(covered[-1][1], self.plan['frames'])
+        for (_, end), (start, _) in zip(covered, covered[1:]):
+            self.assertEqual(end, start)
 
-    def test_balancing_is_deterministic(self):
-        weights = [500, 500, 500, 200, 200, 800]
-        self.assertEqual(r.balance_chunks(weights, 3), r.balance_chunks(list(weights), 3))
-        self.assertEqual(r.balance_chunks(weights, 3), [[5], [0, 2], [1, 3, 4]])
+    def test_every_segment_frame_is_rendered_exactly_once(self):
+        for position, segment in enumerate(self.plan['segments']):
+            ranges = sorted((a, b) for units in self.chunks for p, a, b in units if p == position)
+            self.assertEqual(ranges[0][0], 0)
+            self.assertEqual(ranges[-1][1], segment['frames'])
+            for (_, end), (start, _) in zip(ranges, ranges[1:]):
+                self.assertEqual(end, start)
+
+    def test_crossfades_never_straddle_chunks(self):
+        for units in self.chunks:
+            for kind, position, _ in r.chunk_sequence(self.plan, units):
+                if kind == 'xfade':
+                    tail = self.plan['segments'][position - 1]
+                    self.assertIn((position - 1, tail['frames'] - tail['tail'], tail['frames']),
+                                  [(p, max(a, tail['frames'] - tail['tail']), b) for p, a, b in units if p == position - 1])
+
+    def test_long_psalm_is_split_and_chunks_are_balanced(self):
+        weights = [r.segment_weight(self.request, s) for s in self.plan['segments']]
+        costs = [sum((b - a) * weights[p] for p, a, b in units) for units in self.chunks]
+        self.assertGreater(len([u for units in self.chunks for u in units if u[0] == 3]), 2)
+        average = sum(costs) / len(costs)
+        # a cut may move by one crossfade (two segments' worth of 38 frames) from its ideal place
+        self.assertLess(max(costs), average + 4 * self.plan['xfade'] * r.VIDEO_WEIGHT)
+        self.assertGreater(min(costs), average - 4 * self.plan['xfade'] * r.VIDEO_WEIGHT)
+
+    def test_layout_is_deterministic(self):
+        again = r.request_plan(thirty_minutes(lambda n: ['pb-video-1' if i % 3 == 1 else 'pb-photo-1' for i in range(n)]))[2]
+        self.assertEqual(r.plan_chunks(self.request, again), self.chunks)
 
     def test_chunk_count(self):
         per_chunk = r.CHUNK_SECONDS * r.FPS
-        self.assertEqual(r.chunk_count(1, 5), 1)
-        self.assertEqual(r.chunk_count(per_chunk, 5), 1)
-        self.assertEqual(r.chunk_count(per_chunk + 1, 5), 2)
-        self.assertEqual(r.chunk_count(30 * 60 * r.FPS, 40), 12)
-        self.assertEqual(r.chunk_count(4 * 3600 * r.FPS, 200), r.MAX_CHUNKS)
-        self.assertEqual(r.chunk_count(30 * 60 * r.FPS, 3), 3)
+        self.assertEqual(r.chunk_count(1), 1)
+        self.assertEqual(r.chunk_count(per_chunk), 1)
+        self.assertEqual(r.chunk_count(per_chunk + 1), 2)
+        self.assertEqual(r.chunk_count(4 * 3600 * r.FPS), r.MAX_CHUNKS)
+        self.assertLessEqual(r.MAX_CHUNKS + 1, 20)
+        self.assertEqual(len(self.chunks), r.MAX_CHUNKS)
 
-    def test_thirty_minutes_fan_out_to_twelve_balanced_jobs(self):
-        request = thirty_minutes()
-        _, _, plan = r.request_plan(request)
-        self.assertAlmostEqual(plan['total'], 30 * 60, delta=60)
-        chunks = r.plan_chunks(request, plan)
-        self.assertEqual(len(chunks), 12)
-        frames = [sum(plan['segments'][p]['frames'] for p in chunk) for chunk in chunks]
-        self.assertLessEqual(max(frames), max(s['frames'] for s in plan['segments']) + 1)
-        self.assertEqual(sorted(p for chunk in chunks for p in chunk), list(range(len(plan['segments']))))
+    def test_short_video_stays_one_chunk(self):
+        request = {'clips': clips(20, 15), 'relaxation': True}
+        plan = r.request_plan(request)[2]
+        self.assertEqual(r.plan_chunks(request, plan),
+                         [[(position, 0, s['frames']) for position, s in enumerate(plan['segments'])]])
 
-    def test_video_segments_weigh_double(self):
-        request = thirty_minutes(lambda n: ['pb-video-1' if i % 2 else 'pb-photo-1' for i in range(n)])
-        _, _, plan = r.request_plan(request)
-        segments = plan['segments']
-        photo, video = segments[1], segments[2]
-        self.assertEqual(r.segment_weight(request, photo), photo['frames'])
-        self.assertEqual(r.segment_weight(request, video), 2 * video['frames'])
-        self.assertEqual(r.segment_weight(thirty_minutes(), video), video['frames'])
+    def test_video_frames_weigh_double(self):
+        segments = self.plan['segments']
+        self.assertEqual(r.segment_weight(self.request, segments[1]), 1)
+        self.assertEqual(r.segment_weight(self.request, segments[2]), r.VIDEO_WEIGHT)
+        self.assertEqual(r.segment_weight(thirty_minutes(), segments[2]), 1)
+
+    def test_cuts_snap_out_of_crossfades(self):
+        plan = r.timeline([10, 10], False)
+        regions = r.timeline_regions(plan)
+        fade = next(region for region in regions if region[0] == 'xfade')
+        allowed = {fade[2], fade[3]}
+        cuts = r.chunk_cuts(plan, [1, 1], 2)
+        self.assertEqual(len(cuts), 3)
+        self.assertIn(cuts[1], allowed)
+
+    def test_units_split_inside_bodies_for_the_worker_pool(self):
+        plan = r.timeline([30], True)
+        units = r.chunk_units(plan, 0, plan['frames'])
+        split = r.split_units(plan, units, 4)
+        self.assertGreater(len(split), len(units))
+        for position, a, b in split:
+            segment = plan['segments'][position]
+            for cut in (a, b):
+                self.assertFalse(0 < cut < segment['head'] or segment['frames'] - segment['tail'] < cut < segment['frames'])
+        self.assertEqual(sum(b - a for _, a, b in split), sum(b - a for _, a, b in units))
+        self.assertEqual(r.split_units(plan, units, 1), units)
+
+    def test_unit_parts(self):
+        segment = {'frames': 100, 'head': 38, 'tail': 38}
+        self.assertEqual(r.unit_parts(segment, 0, 50), [('head', 0, 38), ('body', 38, 50)])
+        self.assertEqual(r.unit_parts(segment, 50, 62), [('body', 50, 62)])
+        self.assertEqual(r.unit_parts(segment, 62, 100), [('tail', 62, 100)])
+        self.assertEqual(r.unit_parts(segment, 55, 100), [('body', 55, 62), ('tail', 62, 100)])
+        for first, end in ((10, 50), (0, 20), (40, 80), (70, 100)):
+            with self.assertRaises(ValueError):
+                r.unit_parts(segment, first, end)
 
     def test_chunk_downloads_only_its_backgrounds(self):
         request = {'clips': clips(10, 10, 10), 'relaxation': True,
                    'backgroundPlan': ['pb-photo-1', 'pb-video-2', 'pb-photo-3']}
-        _, _, plan = r.request_plan(request)
-        self.assertEqual(r.chunk_backgrounds(request, plan, [0]), {'stock': ['pb-photo-1.jpg'], 'media': []})
-        self.assertEqual(r.chunk_backgrounds(request, plan, [2, 4]),
+        plan = r.request_plan(request)[2]
+        self.assertEqual(r.chunk_backgrounds(request, plan, [(0, 0, 5)]), {'stock': ['pb-photo-1.jpg'], 'media': []})
+        self.assertEqual(r.chunk_backgrounds(request, plan, [(2, 0, 5), (4, 0, 5)]),
                          {'stock': ['pb-photo-3.jpg', 'pb-video-2.mp4'], 'media': []})
         upload = {'clips': clips(10), 'background': 'b.jpg', 'mode': 'motion'}
-        self.assertEqual(r.chunk_backgrounds(upload, r.request_plan(upload)[2], [0]), {'stock': [], 'media': ['b.jpg']})
-        self.assertEqual(r.chunk_backgrounds({'clips': clips(10)}, plan, [0]), {'stock': [], 'media': []})
+        self.assertEqual(r.chunk_backgrounds(upload, r.request_plan(upload)[2], [(0, 0, 5)]),
+                         {'stock': [], 'media': ['b.jpg']})
 
     def test_plan_command_prints_the_matrix(self):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {'PSALMEN_REQUEST': json.dumps(thirty_minutes())}), redirect_stdout(out):
+        with mock.patch.dict(os.environ, {'PSALMEN_REQUEST': json.dumps(self.request)}), redirect_stdout(out):
             r.main(['plan'])
-        self.assertEqual(json.loads(out.getvalue()), list(range(12)))
+        self.assertEqual(json.loads(out.getvalue()), list(range(len(self.chunks))))
 
     def test_unknown_command_exits(self):
         with mock.patch.dict(os.environ, {'PSALMEN_REQUEST': '{}'}), self.assertRaises(SystemExit):
             r.main(['render'])
 
 
-class FinishTest(unittest.TestCase):
-    def test_sequence_puts_each_crossfade_between_bodies(self):
-        plan = r.timeline([10, 10], True)
-        self.assertEqual(r.assembly_sequence(plan['segments']),
-                         [('body', 0), ('xfade', 1), ('body', 1), ('xfade', 2), ('body', 2), ('xfade', 3), ('body', 3)])
-        self.assertEqual(r.assembly_sequence(r.timeline([1, 1, 1], False)['segments']),
-                         [('body', 0), ('body', 1), ('body', 2)])
-
-    def test_finish_concats_pieces_in_timeline_order(self):
-        base = Path(tempfile.mkdtemp())
-        pieces, work = base / 'pieces', base / 'work'
-        pieces.mkdir()
-        request = {'clips': clips(10, 10), 'relaxation': True}
-        plan = r.request_plan(request)[2]
-        # pieces arrive from different jobs in arbitrary order; only names carry the position
-        for position, segment in reversed(list(enumerate(plan['segments']))):
-            for part, _, _ in r.split_outputs(segment):
-                r.piece_path(pieces, position, part).write_bytes(b'x')
+class AssemblyTest(unittest.TestCase):
+    def fake(self):
         calls = []
 
         def fake_ffmpeg(args):
             calls.append(args)
-            Path(args[-1]).write_bytes(b'v')
+            for index, arg in enumerate(args):
+                if arg.endswith('.mp4') and (index == len(args) - 1 or args[index - 1] not in ('-i',)):
+                    Path(arg).write_bytes(b'v')
+        return calls, fake_ffmpeg
 
-        with mock.patch.object(r, 'ffmpeg', fake_ffmpeg), \
-                mock.patch.object(r, 'probe_duration', lambda path: plan['total']), redirect_stdout(io.StringIO()):
-            r.finish(request, work, pieces, base / 'sound.m4a', base / 'out.mp4')
-        listing = [line.split('/')[-1].rstrip("'") for line in (work / 'concat.txt').read_text().splitlines()]
-        self.assertEqual(listing, ['seg-000-body.mp4', 'xfade-001.mp4', 'seg-001-body.mp4', 'xfade-002.mp4',
-                                   'seg-002-body.mp4', 'xfade-003.mp4', 'seg-003-body.mp4'])
+    def test_chunk_blends_and_concats_its_pieces_in_timeline_order(self):
+        base = Path(tempfile.mkdtemp())
+        request = {'clips': clips(10, 10), 'relaxation': True, 'resolution': '720', 'format': 'landscape'}
+        calls, fake_ffmpeg = self.fake()
+        with mock.patch.object(r, 'ffmpeg', fake_ffmpeg), mock.patch.object(r, 'worker_count', lambda: 1), \
+                mock.patch.object(r, 'plan_chunks', lambda req, plan: [r.chunk_units(plan, 0, plan['frames'])]), \
+                redirect_stdout(io.StringIO()):
+            r.render_chunk(request, base / 'work', base / 'teil-0.mp4', 0)
+        listing = [line.split('/')[-1].rstrip("'") for line in (base / 'work' / 'chunk.txt').read_text().splitlines()]
+        self.assertEqual(listing, ['seg-000-body-00000.mp4', 'xfade-001.mp4', 'seg-001-body-00038.mp4', 'xfade-002.mp4',
+                                   'seg-002-body-00038.mp4', 'xfade-003.mp4', 'seg-003-body-00038.mp4'])
         blend = next(c for c in calls if c[-1].endswith('xfade-002.mp4'))
         self.assertTrue(blend[1].endswith('seg-001-tail.mp4'))
         self.assertTrue(blend[3].endswith('seg-002-head.mp4'))
-        final = calls[-1]
-        self.assertIn('copy', final)
-        self.assertEqual(final[-1], str(base / 'out.mp4'))
+        self.assertEqual(calls[-1][-1], str(base / 'teil-0.mp4'))
+        self.assertIn('copy', calls[-1])
 
-    def test_finish_stops_when_a_piece_is_missing(self):
+    def test_finish_joins_chunks_in_index_order_with_the_sound(self):
         base = Path(tempfile.mkdtemp())
-        (base / 'pieces').mkdir()
+        request = thirty_minutes()
+        plan = r.request_plan(request)[2]
+        count = len(r.plan_chunks(request, plan))
+        for index in reversed(range(count)):
+            r.chunk_path(base, index).write_bytes(b'x')
+        calls, fake_ffmpeg = self.fake()
+        with mock.patch.object(r, 'ffmpeg', fake_ffmpeg), \
+                mock.patch.object(r, 'probe_duration', lambda path: plan['total']), redirect_stdout(io.StringIO()):
+            r.finish(request, base, base / 'ton.m4a', base / 'out.mp4')
+        listing = [line.split('/')[-1].rstrip("'") for line in (base / 'video.txt').read_text().splitlines()]
+        self.assertEqual(listing, [f'teil-{index}.mp4' for index in range(count)])
+        self.assertIn(str(base / 'ton.m4a'), calls[-1])
+        self.assertIn('+faststart', calls[-1])
+
+    def test_finish_stops_when_a_chunk_is_missing(self):
+        base = Path(tempfile.mkdtemp())
         with mock.patch.object(r, 'ffmpeg', lambda args: None), self.assertRaises(RuntimeError):
-            r.finish({'clips': clips(10, 10), 'relaxation': True}, base / 'w', base / 'pieces', base / 's', base / 'o')
+            r.finish(thirty_minutes(), base, base / 's', base / 'o')
 
 
 class TextTest(unittest.TestCase):

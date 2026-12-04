@@ -18,12 +18,13 @@ CROSSFADE_SECONDS = 1.5
 TITLE_FADE_SECONDS = 1.5
 KEN_BURNS_ZOOM = 0.06
 CHANNEL_HANDLE = '@hoffnungaufjesus'
-# 2.5 minutes per runner keeps every render job of a 30 minute video near one minute.
-CHUNK_SECONDS = 150
-MAX_CHUNKS = 12
-SEGMENT_WORKERS = 2
-# Measured: a looping stock video costs about twice the CPU of a Ken-Burns photo per frame
-# (decode plus x264 on real motion), so it counts double when chunks are balanced.
+# Measured on the 2-CPU runner: a Ken-Burns photo renders at about 1.5x realtime, so 90 weighted
+# seconds per chunk is about one minute of rendering. 19 chunks plus the finish job that starts
+# alongside them stay within GitHub's 20 concurrent jobs.
+CHUNK_SECONDS = 90
+MAX_CHUNKS = 19
+# A looping stock video costs about twice the CPU of a Ken-Burns photo per frame (decode plus x264 on
+# real motion), so its frames count double when chunks are cut.
 VIDEO_WEIGHT = 2
 STOCK_RELEASE = 'psalmen-stock'
 STOCK_ID = re.compile(r'pb-(photo|video)-\d+')
@@ -162,24 +163,34 @@ def drawtext(text_file, font, fontsize, color, y, shadow, alpha=None, window=Non
     return chain
 
 
-def base_filter(kind, width, height, frames):
-    """Photos arrive already scaled and graded by prepared_photo; only the motion happens here."""
+def base_filter(kind, width, height, frames, first=0, loop_at=0.0):
+    """Photos arrive already scaled and graded by prepared_photo; only the motion happens here.
+    `first` is the segment frame a piece starts at, so a zoom split across pieces stays continuous;
+    `loop_at` is where a stock video stands then, so the 25 fps grid hits the same source frames."""
     if kind == 'kenburns':
-        zoom = f'1+{KEN_BURNS_ZOOM}*on/{max(frames - 1, 1)}'
+        zoom = f'1+{KEN_BURNS_ZOOM}*(on+{first})/{max(frames - 1, 1)}'
         return (f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={FPS}")
     cover = (f'scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,'
              f'crop={width}:{height},setsar=1')
     if kind == 'still':
         return 'setsar=1'
     if kind == 'video':
-        return f'{cover},fps={FPS},{GRADE}'
+        # Timestamps stay those of the file (-copyts in source_input) and the 25 fps grid starts at 0,
+        # so every piece picks exactly the source frames an unsplit render picks; frames before the
+        # piece are padding from the seek and get trimmed before the grade.
+        return f'{cover},fps={FPS}:start_time=0,trim=start_frame={round(loop_at * FPS)},{GRADE}'
     return f'{cover},fps={FPS}'
 
 
-def segment_filter(width, height, kind, segment, title_file, handle_file, card, relaxing):
+def segment_filter(width, height, kind, segment, title_file, handle_file, card, relaxing, first=0, end=None,
+                   loop_at=0.0):
     frames = segment['frames']
+    end = frames if end is None else end
     seconds = frames / FPS
-    chain = base_filter(kind, width, height, frames) + f',trim=end_frame={frames},setpts=PTS-STARTPTS'
+    # Timestamps are shifted to segment time, so title fade, enable window and intro/outro fades
+    # land on the same frames whichever piece of the segment is rendered.
+    chain = (base_filter(kind, width, height, frames, first, loop_at)
+             + f',trim=end_frame={end - first},setpts=PTS-STARTPTS+{first}/({FPS}*TB)')
     window = segment['text']
     if card:
         size_text, y = int(width * .036), '(h-text_h)/2'
@@ -194,7 +205,7 @@ def segment_filter(width, height, kind, segment, title_file, handle_file, card, 
         chain += ',fade=t=in:st=0:d=1.5'
     if relaxing and segment['kind'] == 'outro':
         chain += f',fade=t=out:st={max(0, seconds - 2.5):.3f}:d=2.5'
-    return chain + ',format=yuv420p'
+    return chain + ',setpts=PTS-STARTPTS,format=yuv420p'
 
 
 def photo_scale(kind):
@@ -221,27 +232,42 @@ def prepared_photo(kind, path, width, height):
     return target
 
 
-def source_input(kind, path, seconds, width, height):
+def loop_start(first, loop_seconds):
+    """Where a looping stock video stands at segment frame `first`."""
+    return (first / FPS) % loop_seconds if loop_seconds > 0 else 0.0
+
+
+def source_input(kind, path, seconds, width, height, loop_at=0.0):
     duration = f'{seconds + 1:.3f}'
     if kind in ('kenburns', 'still'):
         scale = photo_scale(kind)
         return ['-loop', '1', '-framerate', str(FPS), '-t', duration, '-f', 'image2', '-c:v', 'rawvideo',
                 '-pixel_format', 'yuv420p', '-video_size', f'{width * scale}x{height * scale}', '-i', str(path)]
     if kind == 'video':
-        return ['-stream_loop', '-1', '-t', duration, '-i', str(path)]
+        # One frame early, so the source frame nearest to the piece start is still decoded.
+        seek = max(0.0, loop_at - 1 / FPS)
+        return ['-copyts', '-stream_loop', '-1', '-ss', f'{seek:.6f}', '-t', f'{seconds + 2:.3f}', '-i', str(path)]
     return ['-f', 'lavfi', '-t', duration, '-i', f'color=c=0x181818:s={width}x{height}:r={FPS}']
 
 
-def split_outputs(segment):
-    """Head and tail are the frames that get blended with the neighbours, body is copied as is."""
-    frames, head, tail = segment['frames'], segment['head'], segment['tail']
+def unit_parts(segment, first, end):
+    """Cuts segment frames [first, end) into head and tail, which get blended with the neighbours,
+    and a body piece that is copied as is."""
+    head, tail_start = segment['head'], segment['frames'] - segment['tail']
+    if 0 < first < head or tail_start < end < segment['frames'] or 0 < end < head or tail_start < first < segment['frames']:
+        raise ValueError(f'Schnitt in einer Überblendung: {first}..{end}')
     parts = []
-    if head:
-        parts.append(('head', 0, head))
-    parts.append(('body', head, frames - tail))
-    if tail:
-        parts.append(('tail', frames - tail, frames))
+    if first < head:
+        parts.append(('head', first, head))
+    if max(first, head) < min(end, tail_start):
+        parts.append(('body', max(first, head), min(end, tail_start)))
+    if end > tail_start:
+        parts.append(('tail', tail_start, end))
     return parts
+
+
+def split_outputs(segment):
+    return unit_parts(segment, 0, segment['frames'])
 
 
 def ffmpeg(args):
@@ -269,26 +295,33 @@ def segment_label(request, segment):
     return 'Entspannen mit den Psalmen' if segment['kind'] == 'intro' else 'Gott ist bei dir'
 
 
-def piece_path(folder, position, part):
-    return folder / f'seg-{position:03d}-{part}.mp4'
+def piece_path(folder, position, part, first=0):
+    suffix = f'body-{first:05d}' if part == 'body' else part
+    return folder / f'seg-{position:03d}-{suffix}.mp4'
 
 
-def render_segment(request, work, pieces, width, height, plan, position, relaxing, handle_file):
+def render_unit(request, work, pieces, width, height, plan, unit, relaxing, handle_file):
+    position, first, end = unit
     segment = plan['segments'][position]
     title_file = work / f'seg-{position:03d}-title.txt'
     title_file.write_text(segment_label(request, segment), encoding='utf-8')
     path, kind = clip_background(request, work, segment_background_index(segment, len(request['clips'])))
+    loop_at = 0.0
     if kind in ('kenburns', 'still'):
         path = prepared_photo(kind, path, width, height)
+    elif kind == 'video':
+        loop_at = loop_start(first, probe_duration(path))
     chain = segment_filter(width, height, kind, segment, title_file, handle_file,
-                           segment['kind'] != 'clip', relaxing)
-    parts = split_outputs(segment)
+                           segment['kind'] != 'clip', relaxing, first, end, loop_at)
+    parts = unit_parts(segment, first, end)
     graph = f'[0:v]{chain},split={len(parts)}' + ''.join(f'[s{i}]' for i in range(len(parts)))
     outputs = []
-    for i, (part, first, end) in enumerate(parts):
-        graph += f';[s{i}]trim=start_frame={first}:end_frame={end},setpts=PTS-STARTPTS[o{i}]'
-        outputs += ['-map', f'[o{i}]', *ENCODE, str(piece_path(pieces, position, part))]
-    ffmpeg([*source_input(kind, path, segment['frames'] / FPS, width, height), '-filter_complex', graph, *outputs])
+    for i, (part, part_first, part_end) in enumerate(parts):
+        graph += (f';[s{i}]trim=start_frame={part_first - first}:end_frame={part_end - first},'
+                  f'setpts=PTS-STARTPTS[o{i}]')
+        outputs += ['-map', f'[o{i}]', *ENCODE, str(piece_path(pieces, position, part, part_first))]
+    ffmpeg([*source_input(kind, path, (end - first) / FPS, width, height, loop_at),
+            '-filter_complex', graph, *outputs])
 
 
 def render_crossfade(tail, head, frames, target):
@@ -332,63 +365,148 @@ def request_plan(request):
     return relaxing, lengths, timeline(lengths, relaxing)
 
 
-def chunk_count(total_weight, segment_count, max_chunks=MAX_CHUNKS, chunk_seconds=CHUNK_SECONDS):
-    wanted = math.ceil(total_weight / (chunk_seconds * FPS))
-    return max(1, min(max_chunks, segment_count, wanted))
-
-
-def balance_chunks(weights, count):
-    """Longest segment first onto the lightest chunk. Segments stay whole because zoom, title fade
-    and the head/tail split all count frames from the segment's own start."""
-    loads = [0] * count
-    chunks = [[] for _ in range(count)]
-    for position in sorted(range(len(weights)), key=lambda p: (-weights[p], p)):
-        target = min(range(count), key=lambda c: (loads[c], c))
-        loads[target] += weights[position]
-        chunks[target].append(position)
-    return [sorted(chunk) for chunk in chunks]
+def worker_count():
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except AttributeError:
+        return max(1, os.cpu_count() or 1)
 
 
 def segment_weight(request, segment):
+    """Render cost per frame: a looping stock video costs about twice a Ken-Burns photo."""
     _, kind = clip_background(request, Path('.'), segment_background_index(segment, len(request['clips'])))
-    return segment['frames'] * (VIDEO_WEIGHT if kind == 'video' else 1)
+    return VIDEO_WEIGHT if kind == 'video' else 1
+
+
+def chunk_count(total_weight, max_chunks=MAX_CHUNKS, chunk_seconds=CHUNK_SECONDS):
+    return max(1, min(max_chunks, math.ceil(total_weight / (chunk_seconds * FPS))))
+
+
+def timeline_regions(plan):
+    """The output in frame order: crossfade s blends the tail of s-1 into the head of s, body s is
+    segment s alone. Chunks may only be cut at region borders or inside a body."""
+    regions = []
+    for position, segment in enumerate(plan['segments']):
+        start = segment['start']
+        if segment['head']:
+            regions.append(('xfade', position, start, start + segment['head']))
+        regions.append(('body', position, start + segment['head'], start + segment['frames'] - segment['tail']))
+    return regions
+
+
+def chunk_cuts(plan, weights, count):
+    """Output frames where chunks begin and end, chosen so every chunk has about the same render cost."""
+    regions = timeline_regions(plan)
+    rates = [weights[s] if kind == 'body' else weights[s - 1] + weights[s] for kind, s, _, _ in regions]
+    costs = [(end - start) * rate for (_, _, start, end), rate in zip(regions, rates)]
+    total = sum(costs)
+    cuts, before, index = [0], 0, 0
+    for k in range(1, count):
+        target = total * k / count
+        while index < len(regions) - 1 and before + costs[index] <= target:
+            before += costs[index]
+            index += 1
+        kind, _, start, end = regions[index]
+        if kind == 'body':
+            cut = min(end, start + round((target - before) / rates[index]))
+        else:
+            cut = start if target - before < costs[index] / 2 else end
+        if cut > cuts[-1] and cut < plan['frames']:
+            cuts.append(cut)
+    return cuts + [plan['frames']]
+
+
+def chunk_units(plan, first, end):
+    """Segment frame ranges a chunk of output frames [first, end) has to render."""
+    units = []
+    for position, segment in enumerate(plan['segments']):
+        a = max(0, first - segment['start'])
+        b = min(segment['frames'], end - segment['start'])
+        if a < b:
+            units.append((position, a, b))
+    return units
+
+
+def split_units(plan, units, pieces):
+    """Splits bodies so a chunk has about `pieces` units of similar size for the worker pool."""
+    total = sum(b - a for _, a, b in units)
+    target = max(FPS, math.ceil(total / max(1, pieces)))
+    result = []
+    for position, a, b in units:
+        segment = plan['segments'][position]
+        low, high = max(a, segment['head']), min(b, segment['frames'] - segment['tail'])
+        count = max(1, round((b - a) / target))
+        cuts = sorted({c for c in (min(high, max(low, a + round((b - a) * i / count))) for i in range(1, count))
+                       if a < c < b})
+        bounds = [a, *cuts, b]
+        result += [(position, x, y) for x, y in zip(bounds, bounds[1:])]
+    return result
+
+
+def chunk_sequence(plan, units):
+    """Order of a chunk's finished pieces; tails never appear alone, only inside the next crossfade."""
+    sequence = []
+    for position, a, b in sorted(units):
+        for part, part_first, _ in unit_parts(plan['segments'][position], a, b):
+            if part == 'head':
+                sequence.append(('xfade', position, 0))
+            elif part == 'body':
+                sequence.append(('body', position, part_first))
+    return sequence
 
 
 def plan_chunks(request, plan):
     weights = [segment_weight(request, segment) for segment in plan['segments']]
-    return balance_chunks(weights, chunk_count(sum(weights), len(weights)))
+    total = sum(segment['frames'] * weight for segment, weight in zip(plan['segments'], weights))
+    cuts = chunk_cuts(plan, weights, chunk_count(total))
+    return [chunk_units(plan, first, end) for first, end in zip(cuts, cuts[1:])]
 
 
-def assembly_sequence(segments):
-    sequence = []
-    for position, segment in enumerate(segments):
-        if segment['head']:
-            sequence.append(('xfade', position))
-        sequence.append(('body', position))
-    return sequence
+def chunk_path(folder, index):
+    return folder / f'teil-{index}.mp4'
 
 
-def render_chunk(request, work, pieces, index):
+def concat(files, listing, output, extra=()):
+    listing.write_text('\n'.join(f"file '{Path(part).resolve()}'" for part in files))
+    ffmpeg(['-f', 'concat', '-safe', '0', '-i', str(listing), *extra, str(output)])
+
+
+def render_chunk(request, work, output, index):
+    """Renders one contiguous stretch of the video, crossfades inside it included, as one file."""
     width, height = size(request)
     relaxing, _, plan = request_plan(request)
-    positions = plan_chunks(request, plan)[index]
+    workers = worker_count()
+    units = split_units(plan, plan_chunks(request, plan)[index], workers)
+    pieces = work / 'pieces'
     pieces.mkdir(parents=True, exist_ok=True)
     handle_file = work / 'handle.txt'
     handle_file.write_text(request.get('channel') or CHANNEL_HANDLE, encoding='utf-8')
     clip_count = len(request['clips'])
-    # Prepared before the pool starts, so two segments on the same photo never write the same file.
-    for position in positions:
+    # Prepared before the pool starts, so two units on the same photo never write the same file.
+    for position in sorted({unit[0] for unit in units}):
         path, kind = clip_background(request, work, segment_background_index(plan['segments'][position], clip_count))
         if kind in ('kenburns', 'still'):
             prepared_photo(kind, path, width, height)
-    # zoompan and drawtext run on one core each; a second process lets x264 use the rest of the 4 vCPUs.
-    order = sorted(positions, key=lambda p: (-plan['segments'][p]['frames'], p))
-    with ThreadPoolExecutor(max_workers=SEGMENT_WORKERS) as pool:
-        jobs = [pool.submit(render_segment, request, work, pieces, width, height, plan, p, relaxing, handle_file)
-                for p in order]
+    order = sorted(units, key=lambda unit: (unit[1] - unit[2], unit))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        jobs = [pool.submit(render_unit, request, work, pieces, width, height, plan, unit, relaxing, handle_file)
+                for unit in order]
         for done, job in enumerate(as_completed(jobs), 1):
             job.result()
-            print(f'Abschnitt {done} von {len(positions)} fertig', flush=True)
+            print(f'Stück {done} von {len(units)} fertig', flush=True)
+    files, blends = [], []
+    for kind, position, first in chunk_sequence(plan, units):
+        if kind == 'body':
+            files.append(piece_path(pieces, position, 'body', first))
+            continue
+        blend = pieces / f'xfade-{position:03d}.mp4'
+        blends.append((piece_path(pieces, position - 1, 'tail'), piece_path(pieces, position, 'head'), blend))
+        files.append(blend)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for job in [pool.submit(render_crossfade, tail, head, plan['xfade'], blend) for tail, head, blend in blends]:
+            job.result()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    concat(files, work / 'chunk.txt', output, ['-c', 'copy'])
 
 
 def render_sound(request, work, output):
@@ -404,28 +522,14 @@ def render_sound(request, work, output):
     ffmpeg([*args, '-c:a', 'aac', '-b:a', '192k', str(output)])
 
 
-def finish(request, work, pieces, sound, output):
+def finish(request, chunks, sound, output):
     _, _, plan = request_plan(request)
-    work.mkdir(parents=True, exist_ok=True)
-    sequence, blends = [], []
-    for kind, position in assembly_sequence(plan['segments']):
-        if kind == 'body':
-            sequence.append(piece_path(pieces, position, 'body'))
-            continue
-        blend = work / f'xfade-{position:03d}.mp4'
-        blends.append((piece_path(pieces, position - 1, 'tail'), piece_path(pieces, position, 'head'), blend))
-        sequence.append(blend)
-    missing = [str(path) for tail, head, _ in blends for path in (tail, head) if not path.exists()]
-    missing += [str(path) for path in sequence if path.name.endswith('-body.mp4') and not path.exists()]
+    files = [chunk_path(chunks, index) for index in range(len(plan_chunks(request, plan)))]
+    missing = [str(path) for path in files if not path.exists()]
     if missing:
         raise RuntimeError('Teile fehlen: ' + ', '.join(missing[:5]))
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for job in [pool.submit(render_crossfade, tail, head, plan['xfade'], blend) for tail, head, blend in blends]:
-            job.result()
-    listing = work / 'concat.txt'
-    listing.write_text('\n'.join(f"file '{part.resolve()}'" for part in sequence))
-    ffmpeg(['-f', 'concat', '-safe', '0', '-i', str(listing), '-i', str(sound), '-map', '0:v', '-map', '1:a',
-            '-c', 'copy', '-movflags', '+faststart', str(output)])
+    concat(files, chunks / 'video.txt', output,
+           ['-i', str(sound), '-map', '0:v', '-map', '1:a', '-c', 'copy', '-movflags', '+faststart'])
     actual = probe_duration(output)
     print(f'Videolänge {actual:.2f} s, geplant {plan["total"]:.2f} s', flush=True)
     if abs(actual - plan['total']) > 0.5:
@@ -450,10 +554,10 @@ def download(tag, pattern, folder):
     subprocess.run(['gh', 'release', 'download', tag, '-p', pattern, '-D', str(folder), '--clobber'], check=True)
 
 
-def chunk_backgrounds(request, plan, positions):
+def chunk_backgrounds(request, plan, units):
     stock = background_plan(request)
     clip_count = len(request['clips'])
-    indices = {segment_background_index(plan['segments'][p], clip_count) for p in positions}
+    indices = {segment_background_index(plan['segments'][unit[0]], clip_count) for unit in units}
     if stock:
         return {'stock': sorted({stock_name(stock[i]) for i in indices}), 'media': []}
     return {'stock': [], 'media': [request['background']] if request.get('background') else []}
@@ -492,7 +596,7 @@ USAGE = """Aufruf:
   psalmen_render.py plan
   psalmen_render.py chunk <nummer> <arbeitsordner> <teileordner>
   psalmen_render.py sound <arbeitsordner> <ton.m4a>
-  psalmen_render.py finish <arbeitsordner> <teileordner> <ton.m4a> <video.mp4>"""
+  psalmen_render.py finish <teileordner> <ton.m4a> <video.mp4>"""
 
 
 def main(argv):
@@ -502,15 +606,15 @@ def main(argv):
         _, _, plan = request_plan(request)
         print(json.dumps(list(range(len(plan_chunks(request, plan))))))
     elif command == 'chunk' and len(args) == 3:
-        index, work, pieces = int(args[0]), Path(args[1]), Path(args[2])
+        index, work, chunks = int(args[0]), Path(args[1]), Path(args[2])
         fetch_backgrounds(request, work, index)
-        render_chunk(request, work, pieces, index)
+        render_chunk(request, work, chunk_path(chunks, index), index)
     elif command == 'sound' and len(args) == 2:
         work, output = Path(args[0]), Path(args[1])
         fetch_sound(request, work)
         render_sound(request, work, output)
-    elif command == 'finish' and len(args) == 4:
-        finish(request, Path(args[0]), Path(args[1]), Path(args[2]), Path(args[3]))
+    elif command == 'finish' and len(args) == 3:
+        finish(request, Path(args[0]), Path(args[1]), Path(args[2]))
     else:
         sys.exit(USAGE)
 

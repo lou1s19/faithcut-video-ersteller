@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  # "Fertigstellen" reads the run's jobs to know when every part is done.
+  actions: read
 
 # The request only ever reaches Python through this variable, never through ${{ }} inside a script.
 env:
@@ -46,7 +48,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: true
-      max-parallel: 12
+      # 19 parts plus "Fertigstellen" running alongside: GitHub runs at most 20 jobs at once.
+      max-parallel: 19
       matrix:
         chunk: ${{ fromJSON(needs.plan.outputs.chunks) }}
     steps:
@@ -61,19 +64,21 @@ jobs:
         run: |
           # Runner gets killed without a message when RAM or disk run out; this leaves a trace in the log.
           ( while sleep 20; do echo "Ressourcen: $(nproc) CPUs, $(free -m | awk '/Mem:/{print $3" MB RAM belegt von "$2}'), Platte frei $(df -h "$RUNNER_TEMP" | awk 'NR==2{print $4}')"; done ) &
-          python3 scripts/psalmen_render.py chunk "$CHUNK" "$RUNNER_TEMP/work" "$RUNNER_TEMP/pieces"
+          python3 scripts/psalmen_render.py chunk "$CHUNK" "$RUNNER_TEMP/work" "$RUNNER_TEMP/chunk"
       - uses: actions/upload-artifact@v4
         with:
           name: teil-${{ matrix.chunk }}
-          path: ${{ runner.temp }}/pieces
+          path: ${{ runner.temp }}/chunk
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
 
-  sound:
-    name: Ton
+  # Starts right after planning, so FFmpeg install and the sound mix happen while the parts render.
+  finish:
+    name: Fertigstellen
+    needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: FFmpeg installieren
@@ -81,39 +86,33 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
       - name: Sprache und Musik mischen
-        run: python3 scripts/psalmen_render.py sound "$RUNNER_TEMP/work" "$RUNNER_TEMP/sound/ton.m4a"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ton
-          path: ${{ runner.temp }}/sound
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
-
-  finish:
-    name: Fertigstellen
-    needs: [render, sound]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: FFmpeg installieren
+        run: python3 scripts/psalmen_render.py sound "$RUNNER_TEMP/work" "$RUNNER_TEMP/ton.m4a"
+      - name: Teile abwarten
+        env:
+          CHUNKS: ${{ needs.plan.outputs.chunks }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
-      - uses: actions/download-artifact@v4
+          want=$(python3 -c 'import json, os; print(len(json.loads(os.environ["CHUNKS"])))')
+          while :; do
+            states=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '[.jobs[] | select(.name | test("^Teil [0-9]+$")) | (.conclusion // "offen")] | join(" ")') || states=""
+            case " $states " in
+              *" failure "*|*" cancelled "*|*" timed_out "*) echo "::error::Ein Teil ist fehlgeschlagen."; exit 1 ;;
+            esac
+            finished=$(tr ' ' '\n' <<< "$states" | grep -c '^success$' || true)
+            echo "Teile fertig: $finished von $want"
+            [ "$finished" -ge "$want" ] && break
+            sleep 3
+          done
+      - name: Teile holen
+        uses: actions/download-artifact@v4
         with:
           pattern: teil-*
           merge-multiple: true
-          path: ${{ runner.temp }}/pieces
-      - uses: actions/download-artifact@v4
-        with:
-          name: ton
-          path: ${{ runner.temp }}/sound
+          path: ${{ runner.temp }}/chunks
       - name: Video zusammensetzen
         run: |
           [[ "$JOB" =~ ^[a-f0-9]{32}$ ]] || { echo "Ungültige Export-ID"; exit 1; }
-          python3 scripts/psalmen_render.py finish "$RUNNER_TEMP/work" "$RUNNER_TEMP/pieces" "$RUNNER_TEMP/sound/ton.m4a" "$RUNNER_TEMP/$JOB.mp4"
+          python3 scripts/psalmen_render.py finish "$RUNNER_TEMP/chunks" "$RUNNER_TEMP/ton.m4a" "$RUNNER_TEMP/$JOB.mp4"
       - name: Video hochladen
         run: |
           gh release view psalmen-exports > /dev/null 2>&1 ||

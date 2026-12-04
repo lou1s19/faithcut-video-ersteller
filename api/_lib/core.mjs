@@ -252,6 +252,7 @@ export const runTitle = (job) => `Psalmen-Video ${job}`;
 
 const FAILED = new Set(["failure", "cancelled", "timed_out", "startup_failure"]);
 const UPLOAD_STEP = "Video hochladen";
+const WAIT_STEP = "Teile abwarten";
 
 const stepShare = (job) => {
   if (job.status === "completed") return 1;
@@ -278,7 +279,8 @@ function legacyStatus(run, steps) {
   };
 }
 
-// jobs: GitHub jobs of the run. Workflow job names: "Planen", "Teil <n>", "Ton", "Fertigstellen".
+// jobs: GitHub jobs of the run. Workflow job names: "Planen", "Teil <n>", "Fertigstellen" (and "Ton"
+// in runs from before the sound moved into "Fertigstellen").
 export function jobStatus(run, jobs = []) {
   if (!run)
     return { status: "running", progress: 2, message: "Wartet auf GitHub …" };
@@ -300,12 +302,19 @@ export function jobStatus(run, jobs = []) {
   const plan = jobs.find((job) => job.name === "Planen");
   if (!plan && !parts.length && !last)
     return legacyStatus(run, jobs.flatMap((job) => job.steps || []));
-  if (last && last.status !== "queued" && last.status !== "waiting")
+  // "Fertigstellen" starts next to the parts and mixes the sound while they render; it only
+  // assembles once every part is done, so only its steps after the waiting step count here.
+  const partsDone = parts.length > 0 && parts.every((job) => job.status === "completed");
+  if (last && last.status === "in_progress" && (partsDone || !last.steps?.some((s) => s.name === WAIT_STEP))) {
+    const steps = last.steps || [];
+    const wait = steps.findIndex((step) => step.name === WAIT_STEP);
+    const after = { status: "in_progress", steps: wait >= 0 ? steps.slice(wait + 1) : steps };
     return {
       status: "running",
-      progress: 85 + Math.round(14 * stepShare(last)),
+      progress: 85 + Math.round(14 * stepShare(after)),
       message: "GitHub setzt das Video zusammen …",
     };
+  }
   if (!parts.length)
     return { status: "running", progress: 5, message: "GitHub plant das Video …" };
   const units = sound ? [...parts, sound] : parts;

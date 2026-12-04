@@ -200,6 +200,21 @@ describe("job status", () => {
     expect(cleanupFailed.status).toBe("done");
   });
 
+  it("counts parts while the finish job mixes sound and waits next to them", () => {
+    const finishSteps = (waitDone, after) => [
+      { name: "FFmpeg installieren", status: "completed" }, { name: "Sprache und Musik mischen", status: "completed" },
+      { name: "Teile abwarten", status: waitDone ? "completed" : "in_progress" },
+      ...["Teile holen", "Video zusammensetzen", "Video hochladen", "Alte Exporte aufräumen"].map((name, i) =>
+        ({ name, status: i < after ? "completed" : "queued" }))];
+    const early = jobStatus(running, [job("Planen", "completed"), job("Teil 0", "completed"), job("Teil 1", "in_progress"),
+      { name: "Fertigstellen", status: "in_progress", steps: finishSteps(false, 0) }]);
+    expect(early.message).toBe("GitHub erstellt das Video, 1 von 2 Teilen fertig …");
+    const late = jobStatus(running, [job("Planen", "completed"), job("Teil 0", "completed"), job("Teil 1", "completed"),
+      { name: "Fertigstellen", status: "in_progress", steps: finishSteps(true, 2) }]);
+    expect(late.message).toMatch(/zusammen/);
+    expect(late.progress).toBe(85 + Math.round((14 * 2) / 4));
+  });
+
   it("fails as soon as one part fails, without waiting for the run", () => {
     const status = jobStatus(running, [job("Planen", "completed"), job("Teil 0", "completed", { conclusion: "failure", html_url: "https://github.com/job" }),
       job("Teil 1", "in_progress"), job("Fertigstellen", "completed", { conclusion: "skipped" })]);
