@@ -32,16 +32,22 @@ jobs:
     outputs:
       chunks: ${{ steps.plan.outputs.chunks }}
       manifest: ${{ steps.plan.outputs.manifest }}
+      starts: ${{ steps.plan.outputs.starts }}
     steps:
       - uses: actions/checkout@v4
       - name: Teile planen
         id: plan
         run: |
           [[ "$JOB" =~ ^[a-f0-9]{32}$ ]] || { echo "Ungültige Export-ID"; exit 1; }
+          # Read once here; the parts and the finish job get exactly this state.
+          TIKTOK_MANIFEST_JSON=$(python3 scripts/psalmen_render.py manifest)
+          PSALMEN_STARTS_JSON=$(python3 scripts/psalmen_render.py starts)
+          export TIKTOK_MANIFEST_JSON PSALMEN_STARTS_JSON
           chunks=$(python3 scripts/psalmen_render.py plan)
           echo "Teile: $chunks"
           echo "chunks=$chunks" >> "$GITHUB_OUTPUT"
-          echo "manifest=$(python3 scripts/psalmen_render.py manifest)" >> "$GITHUB_OUTPUT"
+          echo "manifest=$TIKTOK_MANIFEST_JSON" >> "$GITHUB_OUTPUT"
+          echo "starts=$PSALMEN_STARTS_JSON" >> "$GITHUB_OUTPUT"
 
   render:
     name: Teil ${{ matrix.chunk }}
@@ -50,6 +56,7 @@ jobs:
     timeout-minutes: 60
     env:
       TIKTOK_MANIFEST_JSON: ${{ needs.plan.outputs.manifest }}
+      PSALMEN_STARTS_JSON: ${{ needs.plan.outputs.starts }}
     strategy:
       fail-fast: true
       # 19 parts plus "Fertigstellen" running alongside: GitHub runs at most 20 jobs at once.
@@ -85,6 +92,7 @@ jobs:
     timeout-minutes: 60
     env:
       TIKTOK_MANIFEST_JSON: ${{ needs.plan.outputs.manifest }}
+      PSALMEN_STARTS_JSON: ${{ needs.plan.outputs.starts }}
     steps:
       - uses: actions/checkout@v4
       - name: FFmpeg installieren

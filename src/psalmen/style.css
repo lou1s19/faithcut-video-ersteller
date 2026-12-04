@@ -28,6 +28,13 @@
 .psalmen-studio .style-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
 .psalmen-studio .style-grid button { min-height: 47px; border-radius: 10px; font-size: 15px; }
 .psalmen-studio .style-hint { margin: 8px 0 17px; }
+.psalmen-studio .hook-field { display: grid; gap: 9px; margin: 4px 0 14px; }
+.psalmen-studio .hook-field label { display: grid; gap: 6px; font-size: 14px; }
+.psalmen-studio .hook-field input { min-height: 44px; font-size: 16px; }
+.psalmen-studio .hook-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.psalmen-studio .hook-chips button { min-height: 38px; padding: 6px 12px; border-radius: 19px; font-size: 13px; text-align: left; }
+.psalmen-studio .intro-list .music-pick { display: flex; align-items: center; gap: 10px; }
+.psalmen-studio .intro-thumb { width: 40px; height: 40px; flex: none; border-radius: 6px; object-fit: cover; }
 .psalmen-studio .copy-helpers { display: grid; gap: 16px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
 .psalmen-studio .copy-helpers h3 { font-size: 15px; }
 .psalmen-studio .copy-item { display: grid; gap: 8px; }

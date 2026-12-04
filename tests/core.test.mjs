@@ -146,9 +146,23 @@ describe("background plan and channel", () => {
     const natur = validateRender({ ...tiktok, style: "natur", hook: "Hallo", relaxation: true,
       background: "d".repeat(32) + ".jpg", backgroundPlan: ["pb-photo-1"] }, rows);
     expect(natur).toMatchObject({ style: "natur", relaxation: false, background: null, backgroundPlan: null });
-    expect(natur).not.toHaveProperty("hook");
+    expect(natur.hook).toBe("Hallo");
     expect(() => validateRender({ ...tiktok, style: "disco" }, rows)).toThrow(/Videostil/);
     expect(() => validateRender({ clips: [clip], style: "natur" }, rows)).toThrow(/Hochformat/);
+  });
+  it("keeps intro picture and hook only for natur", () => {
+    const image = "e".repeat(32) + ".png";
+    const tiktok = { clips: [clip], format: "portrait" };
+    const natur = validateRender({ ...tiktok, style: "natur", intro: image, hook: " Wie ich\n\tschlafe\u0000 … " }, rows);
+    expect(natur).toMatchObject({ intro: image, hook: "Wie ich schlafe …" });
+    expect(validateRender({ ...tiktok, style: "natur" }, rows)).toMatchObject({ intro: null, hook: null });
+    expect(validateRender({ ...tiktok, style: "natur", hook: "   " }, rows).hook).toBeNull();
+    expect(validateRender({ ...tiktok, style: "natur", hook: "ä".repeat(80) }, rows).hook).toHaveLength(80);
+    expect(() => validateRender({ ...tiktok, style: "natur", hook: "x".repeat(81) }, rows)).toThrow(/80 Zeichen/);
+    expect(validateRender({ ...tiktok, style: "jesus", intro: image, hook: "Hallo" }, rows)).toMatchObject({ intro: null, hook: null });
+    expect(validateRender({ ...tiktok, intro: image, hook: "Hallo" }, rows)).toMatchObject({ intro: null, hook: null });
+    for (const bad of ["../x.jpg", "e".repeat(32) + ".mp4", "e".repeat(32) + ".mp3", "e".repeat(32) + ".pdf"])
+      expect(() => validateRender({ ...tiktok, style: "natur", intro: bad }, rows)).toThrow(/Intro/);
   });
   it("counts the short TikTok pauses toward the limit", () => {
     const long = new Map([[row.id, { ...row, duration: 14_400 }]]);

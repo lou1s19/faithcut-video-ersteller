@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-04 (8)
+- Natur: optionales Intro-Bild (Request `intro`, Bild aus der Medienbibliothek, Schritt 2 „Intro-Bild“, gemerkt in `psalmen-intro`) 3 s im Fenster mit Zoom 3 %, dann 0,8 s Überblendung in die Clips; Stimme setzt 1 s nach Beginn ein.
+- Natur: Satz oben im Fenster wieder da (`hook`, max. 80 Zeichen, weiße Box mit \fad, 0,2 bis 3 s), Einblendung aus Schwarz 0,5 s.
+- Jesus und Natur überspringen die gesprochene Überschrift über `psalmen-audio/starts.json` (Startzeit Text minus 150 ms). Planen liest starts.json einmal und gibt sie wie tiktok.json an Teile und Fertigstellen weiter.
+
 ## 2026-12-04 (7)
 - TikTok-Stile nach Louis' Rückmeldung: Einstiegssatz (hook) komplett entfernt, den Einstieg macht er in CapCut.
 - Jesus jetzt ruhig: Bild etwa alle 5 s, Zoom 4 %, 0,8 s Überblendung, keine Blitzbilder, keine Untertitel. Natur: Überblendung 0,8 s, Handle unten im Fenster, Untertitel bleiben.

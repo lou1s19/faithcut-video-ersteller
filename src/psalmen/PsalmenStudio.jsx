@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, effectiveStyle, knownStyle, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
+import { choosePsalms, effectiveStyle, imageItems, knownStyle, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
 
 const MUSIC_KEY = "psalmen-musik";
 const PLATFORM_KEY = "psalmen-plattform";
 const STYLE_KEY = "psalmen-stil";
+const INTRO_KEY = "psalmen-intro";
 
 function rememberedPlatform() {
   try { return localStorage.getItem(PLATFORM_KEY) === "tiktok" ? "tiktok" : "youtube"; } catch { return "youtube"; }
@@ -17,8 +18,12 @@ function rememberedStyle() {
   try { return knownStyle(localStorage.getItem(STYLE_KEY)); } catch { return "ruhig"; }
 }
 
+function remembered(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
 function rememberedMusic() {
-  try { return localStorage.getItem(MUSIC_KEY); } catch { return null; }
+  return remembered(MUSIC_KEY);
 }
 
 export default function PsalmenStudio() {
@@ -30,6 +35,11 @@ export default function PsalmenStudio() {
   const [minutes, setMinutes] = useState(() => platformDefaults(platform).minutes);
   const [style, setStyle] = useState(rememberedStyle);
   const activeStyle = effectiveStyle(platform, style);
+  const [hook, setHook] = useState("");
+  const [images, setImages] = useState([]);
+  const [intro, setIntro] = useState(null);
+  const [introUpload, setIntroUpload] = useState(null);
+  const useIntro = activeStyle === "natur" && intro;
   const [translation, setTranslation] = useState("HFA");
   const [collection, setCollection] = useState("Psalmen");
   const [editing, setEditing] = useState(null);
@@ -50,7 +60,7 @@ export default function PsalmenStudio() {
   const [plan, setPlan] = useState([]);
   const [tracks, setTracks] = useState([]);
   const visibleRows = useMemo(() => rows.map(withEditorial), [rows]);
-  const total = videoSeconds(clips, activeStyle);
+  const total = videoSeconds(clips, activeStyle, Boolean(useIntro));
   function loadCatalog() {
     return api("/catalog")
       .then((result) => {
@@ -79,10 +89,14 @@ export default function PsalmenStudio() {
       .then((items) => {
         const audio = (Array.isArray(items) ? items : []).filter((item) => item.type === "audio");
         setTracks(audio);
-        const remembered = rememberedMusic();
-        if (remembered) setMusic((current) => current || audio.find((item) => item.id === remembered) || null);
+        const musicId = rememberedMusic();
+        if (musicId) setMusic((current) => current || audio.find((item) => item.id === musicId) || null);
+        const pictures = imageItems(items);
+        setImages(pictures);
+        const introId = remembered(INTRO_KEY);
+        if (introId) setIntro((current) => current || pictures.find((item) => item.id === introId) || null);
       })
-      .catch(() => setTracks([]));
+      .catch(() => { setTracks([]); setImages([]); });
   }
   useEffect(() => {
     if (rows.length) loadExtras();
@@ -122,6 +136,38 @@ export default function PsalmenStudio() {
       await api(`/library/${encodeURIComponent(track.id)}`, { method: "DELETE" });
       setTracks((current) => current.filter((item) => item.id !== track.id));
       if (music?.id === track.id) chooseMusic(null);
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+  function chooseIntro(item) {
+    setIntro(item);
+    try { localStorage.setItem(INTRO_KEY, item?.id || ""); } catch {}
+  }
+  async function addIntro(file) {
+    if (!file || introUpload) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      setMessage("Bitte ein JPG-, PNG- oder WebP-Bild wählen.");
+      return;
+    }
+    setIntroUpload({ name: file.name, progress: 0 });
+    try {
+      const uploaded = await uploadFile(file, "media", {}, (progress) =>
+        setIntroUpload({ name: file.name, progress }));
+      const item = { ...uploaded, type: "image", uploadedAt: new Date().toISOString() };
+      setImages((current) => [item, ...current.filter((image) => image.id !== item.id)]);
+      chooseIntro(item);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setIntroUpload(null);
+    }
+  }
+  async function deleteIntro(item) {
+    try {
+      await api(`/library/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      setImages((current) => current.filter((image) => image.id !== item.id));
+      if (intro?.id === item.id) chooseIntro(null);
     } catch (error) {
       setMessage(error.message);
     }
@@ -270,7 +316,9 @@ export default function PsalmenStudio() {
                 background: background?.id,
                 ...(!background && plan.length === clips.length ? { backgroundPlan: plan } : {}),
               }
-            : {}),
+            : activeStyle === "natur"
+              ? { intro: intro?.id, hook: hook.trim() || undefined }
+              : {}),
           mode: activeStyle === "ruhig" ? mode : "still",
           music: music?.id,
           volume,
@@ -340,7 +388,7 @@ export default function PsalmenStudio() {
   }
   return <MobileFlow {...{
     rows, setRows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
-    style: activeStyle, chooseStyle, pick, message, setMessage, background, setBackground, music, setMusic,
+    style: activeStyle, chooseStyle, hook, setHook, images, intro, chooseIntro, addIntro, introUpload, deleteIntro, pick, message, setMessage, background, setBackground, music, setMusic,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
     busy, upload, media, random, render, job, importCatalog, saveEditorial, total,

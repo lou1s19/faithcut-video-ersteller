@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STYLES, choosePsalms, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
+import { HOOK_SUGGESTIONS, STYLES, choosePsalms, imageItems, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
 
 const row = (n, duration = 120) => ({
   id: String(n), filename: `PSA_${String(n).padStart(3, "0")}.mp3`,
@@ -98,5 +98,28 @@ describe("TikTok styles", () => {
   it("describes every style in one line without dashes", () => {
     expect(STYLES.jesus.hint).toMatch(/CapCut/);
     expect(Object.values(STYLES).every((item) => item.hint && !/[–—]/.test(item.hint))).toBe(true);
+  });
+});
+
+describe("natur intro and hook", () => {
+  it("adds one second of lead only for natur with an intro picture", () => {
+    const clips = [{ start: 0, end: 30 }];
+    expect(videoSeconds(clips, "natur", true)).toBeCloseTo(31.8);
+    expect(videoSeconds(clips, "natur", false)).toBeCloseTo(30.8);
+    expect(videoSeconds(clips, "jesus", true)).toBeCloseTo(30.8);
+    expect(videoSeconds([], "natur", true)).toBe(0);
+  });
+  it("lists only uploaded pictures as intro candidates", () => {
+    const id = (ext) => "a".repeat(32) + ext;
+    const items = [
+      { id: id(".jpg"), type: "image" }, { id: id(".png"), type: "image" }, { id: id(".mp3"), type: "audio" },
+      { id: id(".mp4"), type: "video" }, { id: id(".gif"), type: "image" }, null,
+    ];
+    expect(imageItems(items).map((item) => item.id)).toEqual([id(".jpg"), id(".png")]);
+    expect(imageItems(undefined)).toEqual([]);
+  });
+  it("offers three hook suggestions within the 80 character limit", () => {
+    expect(HOOK_SUGGESTIONS).toHaveLength(3);
+    expect(HOOK_SUGGESTIONS.every((text) => text.length <= 80 && !/[–—]/.test(text))).toBe(true);
   });
 });

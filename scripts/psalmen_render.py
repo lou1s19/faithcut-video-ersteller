@@ -48,6 +48,15 @@ STYLE_SHOT_FRAMES = 125
 STYLE_XFADE_FRAMES = 20
 JESUS_ZOOM = 0.04
 FADE_IN_FRAMES = 25
+NATUR_FADE_IN_FRAMES = 12
+INTRO_FRAMES = 75
+INTRO_ZOOM = 0.03
+INTRO_LEAD_SECONDS = 1.0
+HOOK_FROM_FRAME = 5
+HOOK_UNTIL_FRAME = 75
+STARTS_FILE = 'starts.json'
+# The heading ends shortly before the body starts; this keeps the breath before the first word.
+BODY_START_MARGIN = 0.15
 FADE_OUT_FRAMES = 38
 SERIF = 'Liberation Serif'
 SANS = 'DejaVu Sans'
@@ -326,6 +335,8 @@ def piece_path(folder, position, part, first=0):
 
 
 def segment_source(request, work, segment):
+    if segment['kind'] == 'shot' and segment['source'] == 'intro':
+        return work / segment['file'], 'kenburns'
     if segment['kind'] == 'shot':
         return work / 'tiktok' / segment['file'], segment['source']
     return clip_background(request, work, segment_background_index(segment, len(request['clips'])))
@@ -336,14 +347,15 @@ def render_unit(request, work, pieces, width, height, plan, unit, relaxing, hand
     segment = plan['segments'][position]
     if segment['kind'] == 'shot':
         path, kind = segment_source(request, work, segment)
+        canvas = shot_canvas(segment, width, height)
         loop_at = 0.0
         if kind == 'kenburns':
-            path = prepared_photo(kind, path, width, height)
+            path = prepared_photo(kind, path, *canvas)
         else:
             loop_at = loop_start(first, probe_duration(path))
         chain = shot_filter(width, height, kind, segment, subtitles, first, end, loop_at)
         encode_parts(pieces, position, segment, chain, first, end,
-                     source_input(kind, path, (end - first) / FPS, width, height, loop_at))
+                     source_input(kind, path, (end - first) / FPS, *canvas, loop_at))
         return
     title_file = work / f'seg-{position:03d}-title.txt'
     title_file.write_text(segment_label(request, segment), encoding='utf-8')
@@ -418,7 +430,8 @@ def request_plan(request):
     lengths = [clip['end'] - clip['start'] for clip in request['clips']]
     style = request_style(request)
     if style != 'ruhig':
-        return False, lengths, style_timeline(lengths, style, tiktok_files(style), shot_seed(request))
+        intro = request.get('intro') if style == 'natur' else None
+        return False, lengths, style_timeline(lengths, style, tiktok_files(style), shot_seed(request), intro)
     relaxing = bool(request.get('relaxation', False))
     return relaxing, lengths, timeline(lengths, relaxing)
 
@@ -546,11 +559,13 @@ def render_chunk(request, work, output, index):
     # Prepared before the pool starts, so two units on the same photo never write the same file.
     photos = {}
     for position in sorted({unit[0] for unit in units}):
-        path, kind = segment_source(request, work, plan['segments'][position])
+        segment = plan['segments'][position]
+        path, kind = segment_source(request, work, segment)
         if kind in ('kenburns', 'still'):
-            photos[(kind, str(path))] = (kind, path)
+            canvas = shot_canvas(segment, width, height)
+            photos[(kind, str(path), canvas)] = (kind, path, canvas)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for job in [pool.submit(prepared_photo, kind, path, width, height) for kind, path in photos.values()]:
+        for job in [pool.submit(prepared_photo, kind, path, *canvas) for kind, path, canvas in photos.values()]:
             job.result()
     order = sorted(units, key=lambda unit: (unit[1] - unit[2], unit))
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -622,7 +637,9 @@ def download(tag, pattern, folder):
 
 def chunk_backgrounds(request, plan, units):
     if request_style(request) != 'ruhig':
-        return {'tiktok': sorted({plan['segments'][unit[0]]['file'] for unit in units}), 'stock': [], 'media': []}
+        shots = [plan['segments'][unit[0]] for unit in units]
+        return {'tiktok': sorted({s['file'] for s in shots if s['source'] != 'intro'}), 'stock': [],
+                'media': sorted({s['file'] for s in shots if s['source'] == 'intro'})}
     stock = background_plan(request)
     clip_count = len(request['clips'])
     indices = {segment_background_index(plan['segments'][unit[0]], clip_count) for unit in units}
@@ -643,7 +660,7 @@ def fetch_backgrounds(request, work, index):
     for name in needed['media']:
         download('psalmen-media', name + '*', incoming)
         assemble(incoming, name, work / name)
-    if needed.get('tiktok'):
+    if request_style(request) != 'ruhig':
         (work / 'tiktok').mkdir(parents=True, exist_ok=True)
         for name in needed['tiktok']:
             download(TIKTOK_RELEASE, name + '*', incoming)
@@ -736,19 +753,73 @@ def style_shots(total_frames, files, order, source):
     return shots, xfade
 
 
-def style_timeline(lengths, style, files, seed):
+def style_timeline(lengths, style, files, seed, intro=None):
     """TikTok styles: the readings follow each other with a short pause, the picture is a row of
-    fixed-length shots that ignores where a psalm starts."""
-    readings, cursor = [], 0.0
+    fixed-length shots that ignores where a psalm starts. A natur intro picture comes first and
+    blends into the first clip; the voice waits INTRO_LEAD_SECONDS for it."""
+    lead = INTRO_LEAD_SECONDS if intro and style == 'natur' else 0
+    readings, cursor = [], lead
     for length in lengths:
         readings.append(cursor)
         cursor += length + STYLE_PAUSE_SECONDS
     total = cursor - STYLE_PAUSE_SECONDS + STYLE_TAIL_SECONDS if lengths else 0
     total_frames = round(total * FPS)
     order = no_repeat_order(len(files), random.Random(f'{style}:{seed}'))
-    segments, xfade = style_shots(total_frames, files, order, 'kenburns' if style == 'jesus' else 'video')
+    source = 'kenburns' if style == 'jesus' else 'video'
+    if lead and total_frames - INTRO_FRAMES > STYLE_XFADE_FRAMES:
+        shots, _ = style_shots(total_frames - INTRO_FRAMES, files, order, source)
+        xfade = STYLE_XFADE_FRAMES
+        for shot in shots:
+            shot['start'] += INTRO_FRAMES
+        shots[0]['head'] = xfade
+        intro_shot = {'kind': 'shot', 'start': 0, 'frames': INTRO_FRAMES + xfade, 'head': 0, 'tail': xfade,
+                      'file': intro, 'source': 'intro', 'zoom': INTRO_ZOOM}
+        segments = [intro_shot, *shots]
+    else:
+        segments, xfade = style_shots(total_frames, files, order, source)
     return {'total': total, 'frames': total_frames, 'xfade': xfade, 'segments': segments,
-            'readings': readings, 'pacing': (0, STYLE_PAUSE_SECONDS, STYLE_TAIL_SECONDS)}
+            'readings': readings, 'pacing': (lead, STYLE_PAUSE_SECONDS, STYLE_TAIL_SECONDS)}
+
+
+def body_starts():
+    """starts.json: where the spoken heading ("Psalm 23. Ein Lied von David") ends per recording.
+    Read once by the plan job and handed on in PSALMEN_STARTS_JSON like the TikTok manifest."""
+    if os.environ.get('PSALMEN_STARTS_JSON'):
+        return json.loads(os.environ['PSALMEN_STARTS_JSON'])
+    folder = Path(os.environ.get('RUNNER_TEMP') or '.') / 'starts'
+    folder.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(['gh', 'release', 'download', 'psalmen-audio', '-p', STARTS_FILE, '-D', str(folder),
+                             '--clobber'], stdout=subprocess.DEVNULL)
+    try:
+        data = json.loads((folder / STARTS_FILE).read_text(encoding='utf-8')) if not result.returncode else {}
+    except (OSError, ValueError):
+        data = {}
+    if not data:
+        # stderr: the starts command prints its JSON result on stdout.
+        print(f'::warning::{STARTS_FILE} fehlt, die Überschriften werden mitgesprochen.', file=sys.stderr, flush=True)
+    return data if isinstance(data, dict) else {}
+
+
+def skip_headings(request, starts):
+    """TikTok styles start each reading with the psalm text itself, not the spoken heading."""
+    if request_style(request) == 'ruhig':
+        return request
+    clips = []
+    for clip in request['clips']:
+        body = starts.get(clip['id'])
+        if isinstance(body, (int, float)) and not isinstance(body, bool):
+            start = max(clip['start'], body / 1000 - BODY_START_MARGIN)
+            if start < clip['end'] - 1:
+                clip = {**clip, 'start': round(start, 3)}
+        clips.append(clip)
+    return {**request, 'clips': clips}
+
+
+def shot_canvas(segment, width, height):
+    if segment.get('source') == 'intro':
+        side = natur_square(width, height)[0]
+        return side, side
+    return width, height
 
 
 def natur_square(width, height):
@@ -758,7 +829,11 @@ def natur_square(width, height):
 
 def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0):
     frames = segment['frames']
-    if kind == 'kenburns':
+    if segment.get('source') == 'intro':
+        side, x, y = natur_square(width, height)
+        chain = (base_filter('kenburns', side, side, frames, first, zoom_by=segment['zoom'])
+                 + f',pad={width}:{height}:{x}:{y}:black')
+    elif kind == 'kenburns':
         chain = base_filter('kenburns', width, height, frames, first, zoom_by=segment['zoom'])
     else:
         side, x, y = natur_square(width, height)
@@ -848,6 +923,42 @@ def ass_time(frame):
     return f'{centis // 360000}:{centis // 6000 % 60:02d}:{centis // 100 % 60:02d}.{centis % 100:02d}'
 
 
+def rounded_rect(x, y, w, h, r):
+    k = r * 0.4477
+    return ' '.join([f'm {x + r} {y}', f'l {x + w - r} {y}', f'b {x + w - k} {y} {x + w} {y + k} {x + w} {y + r}',
+                     f'l {x + w} {y + h - r}', f'b {x + w} {y + h - k} {x + w - k} {y + h} {x + w - r} {y + h}',
+                     f'l {x + r} {y + h}', f'b {x + k} {y + h} {x} {y + h - k} {x} {y + h - r}',
+                     f'l {x} {y + r}', f'b {x} {y + k} {x + k} {y} {x + r} {y}'])
+
+
+def hook_box(hook, width, height):
+    """White rounded box near the top inside the natur square: (x, y, w, h, lines, size)."""
+    u = width / 1080
+    side, sx, sy = natur_square(width, height)
+    size, pad_x, pad_y = round(44 * u), round(34 * u), round(20 * u)
+    max_w = side - 2 * round(50 * u)
+    # libass cannot size a box to its text, so widths are estimated from the character count.
+    char_w = size * 0.56
+    room = max(8, int((max_w - 2 * pad_x) / char_w))
+    count = min(2, len(textwrap.wrap(hook, room)) or 1)
+    width_chars = math.ceil(len(hook) / count)
+    while len(textwrap.wrap(hook, width_chars)) > count and width_chars < room:
+        width_chars += 1
+    lines = textwrap.wrap(hook, width_chars)[:2] or [hook]
+    w = min(max_w, round(max(len(line) for line in lines) * char_w) + 2 * pad_x)
+    h = round(len(lines) * size * 1.25) + 2 * pad_y
+    return width // 2 - w // 2, sy + round(60 * u), w, h, lines, size
+
+
+def hook_events(hook, width, height, until):
+    x, y, w, h, lines, size = hook_box(hook, width, height)
+    bar = rounded_rect(x, y, w, h, min(round(26 * width / 1080), h // 2))
+    text = '\\N'.join(lines)
+    fade = '\\fad(300,300)'
+    return [(2, HOOK_FROM_FRAME, until, 'Shape', f'{{\\an7\\pos(0,0)\\1c&HFFFFFF&{fade}\\p1}}{bar}'),
+            (3, HOOK_FROM_FRAME, until, 'Hook', f'{{\\an5\\pos({x + w // 2},{y + h // 2}){fade}}}{text}')]
+
+
 def corner_masks(side, x, y, r):
     """Black corners over the square: rounded corners without an alpha mask input."""
     k = r * 0.4477
@@ -872,11 +983,15 @@ def build_ass(request, plan, words, width, height):
         text_y, handle_y = y + side // 2, y + side - round(45 * u)
         events.append((0, 0, total, 'Shape', f'{{\\an7\\pos(0,0)\\p1}}{corner_masks(side, x, y, round(60 * u))}'))
         lines = subtitle_lines(request, plan, words)
+        hook = clean_text(request.get('hook') or '')
+        if hook:
+            events += hook_events(hook, width, height, min(HOOK_UNTIL_FRAME, total))
     handle = clean_text(request.get('channel') or CHANNEL_HANDLE)
     events.append((1, 0, total, 'Handle', f'{{\\an5\\pos({width // 2},{handle_y})}}{handle}'))
     # Fades as black ASS layers in video time, so they survive any chunk cut.
     black = f'm 0 0 l {width} 0 l {width} {height} l 0 {height}'
-    fade_in, fade_out = min(FADE_IN_FRAMES, total), min(FADE_OUT_FRAMES, total)
+    fade_in = min(NATUR_FADE_IN_FRAMES if style == 'natur' else FADE_IN_FRAMES, total)
+    fade_out = min(FADE_OUT_FRAMES, total)
     events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
     events.append((9, total - fade_out, total, 'Shape',
                    f'{{\\an7\\pos(0,0)\\fad({(fade_out - 1) * 1000 // FPS},0)\\p1}}{black}'))
@@ -891,6 +1006,7 @@ def build_ass(request, plan, words, width, height):
         f'Sub,{SERIF},{round(60 * u)},&H00FFFFFF,&H00FFFFFF,&H64000000,&H8C000000,0,0,0,0,100,100,0,0,1,'
         f'{max(1, round(2 * u))},{max(1, round(2 * u))},5,{round(60 * u)},{round(60 * u)},0,1',
         f'Handle,{SANS},{round(28 * u)},&H80FFFFFF,&H80FFFFFF,&HFF000000,&HB4000000,0,0,0,0,100,100,0,0,1,0,1,5,0,0,0,1',
+        f'Hook,{SANS},{round(44 * u)},&H00111111,&H00111111,&HFF000000,&HFF000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
         f'Shape,{SANS},20,&H00000000,&H00000000,&HFF000000,&HFF000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1',
     ]
     head = ['[Script Info]', 'ScriptType: v4.00+', f'PlayResX: {width}', f'PlayResY: {height}', 'WrapStyle: 0',
@@ -917,6 +1033,7 @@ def load_words(work):
 USAGE = """Aufruf:
   psalmen_render.py plan
   psalmen_render.py manifest
+  psalmen_render.py starts
   psalmen_render.py chunk <nummer> <arbeitsordner> <teileordner>
   psalmen_render.py sound <arbeitsordner> <ton.m4a>
   psalmen_render.py finish <teileordner> <ton.m4a> <video.mp4>
@@ -935,6 +1052,13 @@ def export_name(request, job, day):
 def main(argv):
     request = json.loads(os.environ['PSALMEN_REQUEST'])
     command, args = (argv[0], argv[1:]) if argv else ('', [])
+    if command == 'starts' and not args:
+        ids = {clip['id'] for clip in request['clips']}
+        found = body_starts() if request_style(request) != 'ruhig' else {}
+        print(json.dumps({key: value for key, value in found.items() if key in ids}, separators=(',', ':')))
+        return
+    if request_style(request) != 'ruhig' and command in ('plan', 'chunk', 'sound', 'name', 'finish'):
+        request = skip_headings(request, body_starts())
     if command == 'plan' and not args:
         _, _, plan = request_plan(request)
         print(json.dumps(list(range(len(plan_chunks(request, plan))))))

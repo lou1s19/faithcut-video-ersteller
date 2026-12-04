@@ -20,6 +20,15 @@ export const STYLES = {
   natur: { label: "Natur", hint: "Naturvideos im Fenster, Text Wort für Wort." },
 };
 
+export const HOOK_SUGGESTIONS = [
+  "Wie ich schlafe, während ich das höre …",
+  "Hör das, bevor du heute einschläfst",
+  "Gott hat dir heute etwas zu sagen",
+];
+
+// Must match INTRO_LEAD_SECONDS in scripts/psalmen_render.py.
+const INTRO_LEAD_SECONDS = 1;
+
 export function knownStyle(style) {
   return Object.hasOwn(STYLES, style) ? style : "ruhig";
 }
@@ -38,14 +47,19 @@ export function pacing(style = "ruhig") {
   return knownStyle(style) === "ruhig" ? RELAXED_PACING : STYLE_PACING;
 }
 
-export function relaxationSeconds(count, style = "ruhig") {
+export function relaxationSeconds(count, style = "ruhig", intro = false) {
   const { lead, pause, tail } = pacing(style);
-  return count ? lead + tail + (count - 1) * pause : 0;
+  const introLead = intro && style === "natur" ? INTRO_LEAD_SECONDS : 0;
+  return count ? lead + introLead + tail + (count - 1) * pause : 0;
 }
 
-export function videoSeconds(clips, style = "ruhig") {
+export function videoSeconds(clips, style = "ruhig", intro = false) {
   const readings = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
-  return readings + relaxationSeconds(clips.length, style);
+  return readings + relaxationSeconds(clips.length, style, intro);
+}
+
+export function imageItems(library) {
+  return (Array.isArray(library) ? library : []).filter((item) => item?.type === "image" && /\.(jpe?g|png|webp)$/i.test(item.id ?? ""));
 }
 
 export function withEditorial(row) {

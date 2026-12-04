@@ -69,7 +69,33 @@ const STYLE_BACKGROUND = {
   natur: "Die Naturvideos wechseln etwa alle fünf Sekunden mit sanfter Überblendung.",
 };
 
-export default function MediaStep({ style = "ruhig", background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }) {
+function IntroList({ images, intro, chooseIntro, addIntro, introUpload, deleteIntro }) {
+  return <div className="music-list intro-list" role="radiogroup" aria-label="Intro-Bild wählen">
+    <button type="button" role="radio" aria-checked={!intro} className={!intro ? "music-row chosen" : "music-row"} onClick={() => chooseIntro(null)}>
+      <span className="music-name">Ohne Intro-Bild</span>
+    </button>
+    {images.map((image) => {
+      const selected = intro?.id === image.id;
+      return <div key={image.id} className={selected ? "music-row chosen" : "music-row"}>
+        <button type="button" role="radio" aria-checked={selected} className="music-pick" onClick={() => chooseIntro(image)}>
+          <img className="intro-thumb" src={"/api/psalmen/media/" + encodeURIComponent(image.id)} alt="" loading="lazy" decoding="async" width="40" height="40" />
+          <span className="music-name">{image.name}</span>
+        </button>
+        <ConfirmDelete label={image.name} onConfirm={() => deleteIntro(image)} />
+      </div>;
+    })}
+    {introUpload
+      ? <div className="music-row music-uploading" role="status">
+          <span className="music-name">{introUpload.name} wird hochgeladen · {Math.round(introUpload.progress * 100)} %</span>
+          <progress max="1" value={introUpload.progress} />
+        </div>
+      : <label className="file-button music-row music-add">Bild hinzufügen
+          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { addIntro(e.target.files[0]); e.target.value = ""; }} />
+        </label>}
+  </div>;
+}
+
+export default function MediaStep({ style = "ruhig", images = [], intro, chooseIntro, addIntro, introUpload, deleteIntro, background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }) {
   return <section className="panel step"><span className="step-number">2</span><h2>Bild und Musik</h2>
     <h3 className="step-subhead">Hintergrund</h3>
     {STYLE_BACKGROUND[style] ? <p className="hint">{STYLE_BACKGROUND[style]}</p> : <>
@@ -86,6 +112,11 @@ export default function MediaStep({ style = "ruhig", background, setBackground, 
       : stock.length
         ? <BackgroundStrip plan={plan} stock={stock} replan={replan} />
         : <p className="hint">Naturbilder werden noch geladen. Bis dahin bekommt das Video einen ruhigen, dunklen Hintergrund.</p>}
+    </>}
+    {style === "natur" && <>
+      <h3 className="step-subhead">Intro-Bild</h3>
+      <p className="hint">Steht die ersten 3 Sekunden im Fenster, danach blendet es in die Naturvideos über.</p>
+      <IntroList {...{ images, intro, chooseIntro, addIntro, introUpload, deleteIntro }} />
     </>}
     <h3 className="step-subhead">Musik</h3>
     <MusicList tracks={tracks} music={music} chooseMusic={chooseMusic} addMusic={addMusic} musicUpload={musicUpload} deleteMusic={deleteMusic} />

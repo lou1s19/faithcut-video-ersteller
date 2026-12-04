@@ -616,17 +616,17 @@ class SubtitleTest(unittest.TestCase):
 
     def test_natur_ass(self):
         plan = {'frames': 270, 'readings': [0]}
-        ass = r.build_ass(styled('natur', 10, hook='x'), plan, {'a0': [[0, 300, 'Der'], [400, 700, 'Herr.']]}, 1080, 1920)
+        ass = r.build_ass(styled('natur', 10), plan, {'a0': [[0, 300, 'Der'], [400, 700, 'Herr.']]}, 1080, 1920)
         self.assertIn('PlayResX: 1080', ass)
         self.assertIn('Dialogue: 1,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der {\\alpha&HFF&}Herr.', ass)
         self.assertIn('Dialogue: 1,0:00:00.40,0:00:01.92,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur3}Der Herr.', ass)
         self.assertIn('Dialogue: 0,0:00:00.00,0:00:10.80,Shape', ass)
         self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1415)}@hoffnungaufjesus', ass)
-        self.assertNotIn('Hook', ass)
+        self.assertNotIn(',Hook,', ass)
 
     def test_fades_from_and_to_black(self):
         ass = r.build_ass(styled('natur', 10), {'frames': 270, 'readings': [0]}, {}, 1080, 1920)
-        self.assertIn('Dialogue: 9,0:00:00.00,0:00:01.00,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(0,1000)\\p1}m 0 0 l 1080 0 l 1080 1920 l 0 1920', ass)
+        self.assertIn('Dialogue: 9,0:00:00.00,0:00:00.48,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(0,480)\\p1}m 0 0 l 1080 0 l 1080 1920 l 0 1920', ass)
         self.assertIn('Dialogue: 9,0:00:09.28,0:00:10.80,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(1480,0)\\p1}', ass)
         short = r.build_ass(styled('natur', 1), {'frames': 10, 'readings': [0]}, {}, 1080, 1920)
         self.assertIn('Dialogue: 9,0:00:00.00,0:00:00.40,Shape', short)
@@ -639,6 +639,7 @@ class SubtitleTest(unittest.TestCase):
         self.assertNotIn(',Sub,,', ass)
         self.assertEqual(ass.count(',Shape,'), 2)
         self.assertIn('\\pos(540,1786)}@hoffnungaufjesus', ass)
+        self.assertIn('fad(0,1000)', ass)
         self.assertEqual(out.getvalue(), '')
 
     def test_words_file_is_optional(self):
@@ -670,3 +671,151 @@ class ManifestHandOverTest(unittest.TestCase):
                     redirect_stdout(out):
                 r.main(['manifest'])
             self.assertEqual(json.loads(out.getvalue()), expected)
+
+
+class NaturIntroTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(r, 'tiktok_manifest', return_value=MANIFEST)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_intro_shot_blends_into_the_clips_and_delays_the_voice(self):
+        request = styled('natur', 20, 9, intro='f' * 32 + '.jpg')
+        plan = r.request_plan(request)[2]
+        self.assertAlmostEqual(plan['total'], 1.0 + 20 + 1.0 + 9 + 0.8)
+        self.assertEqual(plan['frames'], round(plan['total'] * r.FPS))
+        self.assertEqual(plan['readings'], [1.0, 22.0])
+        self.assertEqual(plan['pacing'], (1.0, 1.0, 0.8))
+        self.assertEqual(r.audio_pieces([20, 9], False, plan['pacing']),
+                         [('silence', 1.0), ('clip', 0), ('silence', 1.0), ('clip', 1), ('silence', 0.8)])
+        intro, first = plan['segments'][:2]
+        self.assertEqual(intro, {'kind': 'shot', 'start': 0, 'frames': 95, 'head': 0, 'tail': 20,
+                                 'file': 'f' * 32 + '.jpg', 'source': 'intro', 'zoom': 0.03})
+        self.assertEqual((first['start'], first['head'], first['source']), (75, 20, 'video'))
+        self.assertEqual(plan['xfade'], 20)
+        segments = plan['segments']
+        for before, after in zip(segments, segments[1:]):
+            self.assertEqual(before['start'] + before['frames'] - plan['xfade'], after['start'])
+        self.assertEqual(segments[-1]['start'] + segments[-1]['frames'], plan['frames'])
+        self.assertTrue(all(seg['frames'] - seg['head'] - seg['tail'] >= 1 for seg in segments))
+
+    def test_intro_with_a_single_clip_shot_still_crossfades(self):
+        plan = r.request_plan(styled('natur', 3, intro='f' * 32 + '.jpg'))[2]
+        self.assertEqual([seg['source'] for seg in plan['segments']], ['intro', 'video'])
+        self.assertEqual(plan['segments'][1]['head'], 20)
+        self.assertEqual(plan['segments'][1]['start'] + plan['segments'][1]['frames'], plan['frames'])
+
+    def test_without_intro_nothing_changes(self):
+        plan = r.request_plan(styled('natur', 20))[2]
+        self.assertEqual(plan['readings'], [0.0])
+        self.assertNotIn('intro', {seg['source'] for seg in plan['segments']})
+
+    def test_jesus_ignores_an_intro(self):
+        plan = r.request_plan(styled('jesus', 20, intro='f' * 32 + '.jpg'))[2]
+        self.assertEqual(plan['readings'], [0.0])
+        self.assertNotIn('intro', {seg['source'] for seg in plan['segments']})
+
+    def test_intro_picture_fills_the_square_and_comes_from_the_media_release(self):
+        request = styled('natur', 20, intro='f' * 32 + '.jpg')
+        plan = r.request_plan(request)[2]
+        intro = plan['segments'][0]
+        chain = r.shot_filter(1080, 1920, 'kenburns', intro, None, 0, 95)
+        self.assertIn("z='1+0.03*(on+0)/94'", chain)
+        self.assertIn('s=1000x1000', chain)
+        self.assertIn('pad=1080:1920:40:460:black', chain)
+        self.assertEqual(r.shot_canvas(intro, 1080, 1920), (1000, 1000))
+        self.assertEqual(r.shot_canvas(plan['segments'][1], 1080, 1920), (1080, 1920))
+        self.assertEqual(r.segment_source(request, Path('w'), intro), (Path('w') / ('f' * 32 + '.jpg'), 'kenburns'))
+        needed = r.chunk_backgrounds(request, plan, [(0, 0, 95), (1, 0, 20)])
+        self.assertEqual(needed['media'], ['f' * 32 + '.jpg'])
+        self.assertEqual(needed['tiktok'], [plan['segments'][1]['file']])
+
+
+class HookTest(unittest.TestCase):
+    def test_box_sits_inside_the_square_near_its_top(self):
+        for width, height in ((1080, 1920), (720, 1280)):
+            side, sx, sy = r.natur_square(width, height)
+            x, y, w, h, lines, _ = r.hook_box('Wie ich schlafe, während ich das höre …', width, height)
+            self.assertEqual(y, sy + round(60 * width / 1080))
+            self.assertGreaterEqual(x, sx + round(50 * width / 1080))
+            self.assertLessEqual(x + w, sx + side - round(50 * width / 1080) + 1)
+            self.assertAlmostEqual(x + w / 2, width / 2, delta=1)
+            self.assertLessEqual(len(lines), 2)
+            self.assertLess(y + h, sy + side // 2)
+
+    def test_short_hook_gets_a_narrow_box_long_hook_two_lines(self):
+        _, _, short_w, _, short_lines, _ = r.hook_box('Schlaf gut', 1080, 1920)
+        _, _, long_w, _, long_lines, _ = r.hook_box('x ' * 39, 1080, 1920)
+        self.assertEqual(len(short_lines), 1)
+        self.assertLess(short_w, 500)
+        self.assertEqual(len(long_lines), 2)
+        self.assertTrue(800 < long_w <= 900)
+        _, _, _, _, balanced, _ = r.hook_box('Wie ich schlafe, während ich das höre …', 1080, 1920)
+        self.assertEqual(balanced, ['Wie ich schlafe,', 'während ich das höre …'])
+
+    def test_hook_events_fade_and_end_with_the_intro(self):
+        ass = r.build_ass(styled('natur', 10, hook='Hör {zu}'), {'frames': 270, 'readings': [0]}, {}, 1080, 1920)
+        self.assertIn('Dialogue: 2,0:00:00.20,0:00:03.00,Shape,,0,0,0,,{\\an7\\pos(0,0)\\1c&HFFFFFF&\\fad(300,300)\\p1}m ', ass)
+        self.assertIn('Dialogue: 3,0:00:00.20,0:00:03.00,Hook,,0,0,0,,{\\an5\\pos(540,', ass)
+        self.assertIn('\\fad(300,300)}Hör (zu)', ass)
+        self.assertNotIn('Hook,,', r.build_ass(styled('jesus', 10, hook='Hallo'), {'frames': 270, 'readings': [0]}, {}, 1080, 1920))
+        short = r.build_ass(styled('natur', 1, hook='Hallo'), {'frames': 30, 'readings': [0]}, {}, 1080, 1920)
+        self.assertIn('Dialogue: 3,0:00:00.20,0:00:01.20,Hook', short)
+
+
+class BodyStartTest(unittest.TestCase):
+    def test_heading_is_skipped_for_tiktok_styles(self):
+        request = styled('natur', 30, 30, 30)
+        request['clips'][1]['start'] = 5.0
+        out = r.skip_headings(request, {'a0': 4200, 'a1': 3000, 'zz': 1})
+        self.assertEqual([clip['start'] for clip in out['clips']], [4.05, 5.0, 0])
+        self.assertEqual(request['clips'][0]['start'], 0)
+        self.assertEqual(r.skip_headings(styled('jesus', 30), {'a0': 2000})['clips'][0]['start'], 1.85)
+
+    def test_ruhig_bad_values_and_late_starts_stay_unchanged(self):
+        plain = {'clips': clips(30)}
+        self.assertIs(r.skip_headings(plain, {'a0': 4000}), plain)
+        for value in ('4000', True, None, 29_500):
+            self.assertEqual(r.skip_headings(styled('natur', 30), {'a0': value})['clips'][0]['start'], 0)
+
+    def test_trimmed_start_shortens_plan_audio_and_shifts_subtitles(self):
+        with mock.patch.object(r, 'tiktok_manifest', return_value=MANIFEST):
+            request = r.skip_headings(styled('natur', 20), {'a0': 3150})
+            plan = r.request_plan(request)[2]
+        self.assertAlmostEqual(plan['total'], 17.0 + 0.8)
+        words = {'a0': [[500, 900, 'Psalm'], [3100, 3400, 'Der'], [3600, 3900, 'Herr']]}
+        lines = r.subtitle_lines(request, plan, words)
+        self.assertEqual([w for _, w in lines[0]['words']], ['Der', 'Herr'])
+        self.assertAlmostEqual(lines[0]['start'], 0.1)
+
+    def test_starts_come_from_the_plan_job_when_handed_on(self):
+        with mock.patch.dict(os.environ, {'PSALMEN_STARTS_JSON': '{"a0": 1200}'}), \
+                mock.patch.object(r.subprocess, 'run') as run:
+            self.assertEqual(r.body_starts(), {'a0': 1200})
+        run.assert_not_called()
+
+    def test_missing_starts_file_is_a_warning(self):
+        failed = mock.Mock(returncode=1)
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {'PSALMEN_STARTS_JSON': '', 'RUNNER_TEMP': folder}), \
+                mock.patch.object(r.subprocess, 'run', return_value=failed), mock.patch.object(r.sys, 'stderr', err):
+            self.assertEqual(r.body_starts(), {})
+        self.assertIn('::warning::', err.getvalue())
+
+    def test_starts_command_prints_only_the_requested_ids(self):
+        out = io.StringIO()
+        request = styled('natur', 10)
+        with mock.patch.dict(os.environ, {'PSALMEN_REQUEST': json.dumps(request)}), \
+                mock.patch.object(r, 'body_starts', return_value={'a0': 2500, 'other': 1}), redirect_stdout(out):
+            r.main(['starts'])
+        self.assertEqual(json.loads(out.getvalue()), {'a0': 2500})
+
+    def test_render_commands_use_the_trimmed_clips(self):
+        request = styled('natur', 10)
+        seen = {}
+        with mock.patch.dict(os.environ, {'PSALMEN_REQUEST': json.dumps(request)}), \
+                mock.patch.object(r, 'body_starts', return_value={'a0': 2000}), \
+                mock.patch.object(r, 'finish', side_effect=lambda req, *a: seen.setdefault('req', req)):
+            r.main(['finish', 'a', 'b', 'c'])
+        self.assertEqual(seen['req']['clips'][0]['start'], 1.85)

@@ -207,7 +207,8 @@ export function validateRender(request, rowsById) {
   const styled = style !== "ruhig";
   const relaxation = !styled && request.relaxation === true;
   const gaps = Math.max(0, cleanClips.length - 1);
-  if (total + (relaxation ? 13 + gaps * 3 : styled ? 0.8 + gaps : 0) > MAX_VIDEO_SECONDS)
+  const lead = style === "natur" && request.intro != null ? 1 : 0;
+  if (total + (relaxation ? 13 + gaps * 3 : styled ? lead + 0.8 + gaps : 0) > MAX_VIDEO_SECONDS)
     throw new HttpError(400, "Maximale Videolänge ist vier Stunden.");
   const mode = request.mode ?? "still";
   const format = request.format ?? "landscape";
@@ -222,6 +223,14 @@ export function validateRender(request, rowsById) {
     throw new HttpError(400, "Bitte Eingaben prüfen.");
   if (styled && format !== "portrait")
     throw new HttpError(400, "Diesen Stil gibt es nur im Hochformat.");
+  const natur = style === "natur";
+  const intro = natur && request.intro != null ? request.intro : null;
+  if (intro != null && !(isMediaName(intro) && /\.(jpe?g|png|webp)$/.test(intro)))
+    throw new HttpError(400, "Das Intro muss ein hochgeladenes Bild sein.");
+  const hook = !natur || request.hook == null
+    ? ""
+    : String(request.hook).replace(CONTROL_CHARS, " ").replace(/ {2,}/g, " ").trim();
+  if ([...hook].length > 80) throw new HttpError(400, "Der Einstiegssatz darf höchstens 80 Zeichen haben.");
   for (const media of [request.background, request.music])
     if (media != null && !isMediaName(media))
       throw new HttpError(400, "Ungültige Mediendatei.");
@@ -245,6 +254,8 @@ export function validateRender(request, rowsById) {
   return {
     clips: cleanClips,
     style,
+    intro,
+    hook: hook || null,
     background: styled ? null : request.background || null,
     music: request.music || null,
     mode,
