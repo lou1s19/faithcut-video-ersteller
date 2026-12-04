@@ -32,6 +32,8 @@ jobs:
       - name: Video rendern
         run: |
           [[ "$JOB" =~ ^[a-f0-9]{32}$ ]] || { echo "Ungültige Export-ID"; exit 1; }
+          # Runner gets killed without a message when RAM or disk run out; this leaves a trace in the log.
+          ( while sleep 20; do echo "Ressourcen: $(free -m | awk '/Mem:/{print $3" MB RAM belegt von "$2}'), Platte frei $(df -h "$RUNNER_TEMP" | awk 'NR==2{print $4}')"; done ) &
           python3 scripts/psalmen_render.py "$RUNNER_TEMP/work" "$RUNNER_TEMP/$JOB.mp4"
       - name: Video hochladen
         run: |
