@@ -102,18 +102,26 @@ class BackgroundTest(unittest.TestCase):
 
     def test_every_background_gets_the_same_grade(self):
         for kind in ('kenburns', 'still', 'video'):
-            self.assertIn(r.GRADE, r.base_filter(kind, 1920, 1080, 100))
+            graded = r.photo_filter(kind, 1920, 1080) if kind in ('kenburns', 'still') else r.base_filter(kind, 1920, 1080, 100)
+            self.assertIn(r.GRADE, graded)
         self.assertNotIn('vignette', r.base_filter('color', 1920, 1080, 100))
 
     def test_ken_burns_is_smooth_and_bounded(self):
+        prepared = r.photo_filter('kenburns', 1920, 1080)
+        self.assertIn('scale=5760:3240', prepared)
+        self.assertIn('flags=lanczos', prepared)
+        self.assertIn('scale=1920:1080', r.photo_filter('still', 1920, 1080))
         chain = r.base_filter('kenburns', 1920, 1080, 101)
-        self.assertIn('scale=5760:3240', chain)
-        self.assertIn('flags=lanczos', chain)
         self.assertIn(f"z='1+{r.KEN_BURNS_ZOOM}*on/100'", chain)
-        # one output frame per looped input frame keeps RAM flat (d=frames filled 8 GB on the runner)
-        self.assertIn('loop=loop=-1:size=1', chain)
         self.assertIn('d=1:s=1920x1080', chain)
-        self.assertLess(chain.index('loop=loop'), chain.index('zoompan'))
+
+    def test_photos_are_read_as_paced_stream(self):
+        # an endless loop filter inside the graph filled 8 GB RAM on the runner
+        for kind in ('kenburns', 'still'):
+            self.assertNotIn('loop=', r.base_filter(kind, 1920, 1080, 100))
+            args = r.source_input(kind, r.Path('x.jpg'), 4, 1920, 1080)
+            self.assertEqual(args[:2], ['-loop', '1'])
+            self.assertIn('-t', args)
 
 
 class TextTest(unittest.TestCase):

@@ -154,21 +154,14 @@ def drawtext(text_file, font, fontsize, color, y, shadow, alpha=None, window=Non
 
 
 def base_filter(kind, width, height, frames):
-    """Photos are graded once as a single frame and only then animated or repeated."""
+    """Photos arrive already scaled and graded by prepared_photo; only the motion happens here."""
     if kind == 'kenburns':
-        # zoompan crops at whole input pixels; working at 3x size keeps that rounding below a third
-        # of an output pixel, so the slow zoom does not shake. Lanczos keeps small stock photos sharp.
-        # One input frame per output frame (loop + d=1): with d=frames, FFmpeg 6.1 on the runner
-        # queues every zoomed frame at once and the job dies at 8 GB RAM.
-        big_w, big_h = width * 3, height * 3
         zoom = f'1+{KEN_BURNS_ZOOM}*on/{max(frames - 1, 1)}'
-        return (f'scale={big_w}:{big_h}:force_original_aspect_ratio=increase:flags=lanczos,'
-                f'crop={big_w}:{big_h},setsar=1,{GRADE},loop=loop=-1:size=1,setpts=N/{FPS}/TB,'
-                f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={FPS}")
+        return (f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={FPS}")
     cover = (f'scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,'
              f'crop={width}:{height},setsar=1')
     if kind == 'still':
-        return f'{cover},{GRADE},loop=loop=-1:size=1,setpts=N/{FPS}/TB'
+        return 'setsar=1'
     if kind == 'video':
         return f'{cover},fps={FPS},{GRADE}'
     return f'{cover},fps={FPS}'
@@ -195,10 +188,29 @@ def segment_filter(width, height, kind, segment, title_file, handle_file, card, 
     return chain + ',format=yuv420p'
 
 
+def photo_filter(kind, width, height):
+    # zoompan crops at whole input pixels; working at 3x size keeps that rounding below a third
+    # of an output pixel, so the slow zoom does not shake. Lanczos keeps small stock photos sharp.
+    scale = 3 if kind == 'kenburns' else 1
+    w, h = width * scale, height * scale
+    return f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,{GRADE}'
+
+
+def prepared_photo(kind, path, width, height):
+    """Scales and grades a photo once. FFmpeg then reads it as a paced image stream: an endless
+    loop filter inside the graph ran ahead of the encoders and filled 8 GB on the runner (FFmpeg 6.1)."""
+    target = path.with_name(f'{path.stem}-{kind}-{width}x{height}.jpg')
+    if not target.exists():
+        ffmpeg(['-i', str(path), '-vf', photo_filter(kind, width, height), '-frames:v', '1', '-q:v', '2', str(target)])
+    return target
+
+
 def source_input(kind, path, seconds, width, height):
     duration = f'{seconds + 1:.3f}'
-    if kind in ('kenburns', 'still'):
-        return ['-i', str(path)]
+    if kind == 'kenburns':
+        return ['-loop', '1', '-framerate', str(FPS), '-t', duration, '-i', str(path)]
+    if kind == 'still':
+        return ['-loop', '1', '-framerate', str(FPS), '-t', duration, '-i', str(path)]
     if kind == 'video':
         return ['-stream_loop', '-1', '-t', duration, '-i', str(path)]
     return ['-f', 'lavfi', '-t', duration, '-i', f'color=c=0x181818:s={width}x{height}:r={FPS}']
@@ -240,6 +252,8 @@ def render_segment(request, work, width, height, segment, relaxing, handle_file,
     title_file = work / f'{name}-title.txt'
     title_file.write_text(label, encoding='utf-8')
     path, kind = clip_background(request, work, index)
+    if kind in ('kenburns', 'still'):
+        path = prepared_photo(kind, path, width, height)
     chain = segment_filter(width, height, kind, segment, title_file, handle_file,
                            segment['kind'] != 'clip', relaxing)
     parts = split_outputs(segment)
