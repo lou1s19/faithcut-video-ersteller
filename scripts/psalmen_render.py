@@ -195,7 +195,9 @@ def segment_filter(width, height, kind, segment, title_file, handle_file, card, 
     window = segment['text']
     # Sized on the short side so a 9:16 TikTok gets the same readable text as a 16:9 video.
     short = min(width, height)
-    size_text, y = int(short * (.064 if card else .058)), '(h-text_h)/2'
+    # The intro line is long; on 9:16 it must also stay narrow enough to keep a margin.
+    size_text = int(min(short * .064, width * .05) if card else short * .058)
+    y = '(h-text_h)/2'
     chain += ',' + drawtext(title_file, 'serif', size_text, TEXT_COLOR, y,
                             'shadowcolor=black@0.6:shadowx=0:shadowy=3:borderw=2:bordercolor=black@0.35',
                             fade_alpha(*window), (window[0], window[1]))
