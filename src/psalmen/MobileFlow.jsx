@@ -3,11 +3,12 @@ import Library, { MetadataEditor } from "./Library";
 import Sequence from "./Sequence";
 import { download, time } from "./api";
 import MediaStep from "./MediaStep";
-import { THEMES, creditText, stockCredits } from "./selection";
+import CopyHelpers from "./CopyHelpers";
+import { PLATFORMS, THEMES, creditText, platformDefaults, stockCredits } from "./selection";
 
 export default function MobileFlow(props) {
   const {
-    rows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes,
+    rows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
     pick, message, setMessage, background, setBackground, music,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,
@@ -25,14 +26,18 @@ export default function MobileFlow(props) {
     <header><span className="brand">Psalmen Studio</span><span className="header-hint">Dein ruhiges Psalmvideo</span></header>
     {message && <div className="notice" role="status">{message}<button aria-label="Meldung schließen" onClick={() => setMessage("")}>Schließen</button></div>}
     <div className="steps">
-      <section className="panel step"><span className="step-number">1</span><h2>Thema und Länge</h2>
+      <section className="panel step"><span className="step-number">1</span><h2>Plattform, Thema und Länge</h2>
+        <div className="platform-grid" role="group" aria-label="Plattform wählen">
+          {Object.entries(PLATFORMS).map(([id, item]) => <button key={id} type="button" className={platform === id ? "chosen" : ""} aria-pressed={platform === id} onClick={() => choosePlatform(id)}>
+            {item.label}<small>{item.format === "landscape" ? "Querformat 16:9" : "Hochformat 9:16"}</small></button>)}
+        </div>
         <div className="theme-grid" role="group" aria-label="Thema wählen">
           {THEMES.map((name) => <button key={name} type="button" className={theme === name ? "chosen" : ""} aria-pressed={theme === name} onClick={() => { setTheme(name); pick(name, minutes); }}>{name}</button>)}
         </div>
-        <div className="length-grid" role="group" aria-label="Länge wählen">
-          {[10, 20, 30, 40, 60].map((n) => <button key={n} type="button" className={minutes === n ? "chosen" : ""} aria-pressed={minutes === n} onClick={() => { setMinutes(n); pick(theme, n); }}>{n} Min.</button>)}
+        <div className={platformDefaults(platform).lengths.length === 4 ? "length-grid short-lengths" : "length-grid"} role="group" aria-label="Länge wählen">
+          {platformDefaults(platform).lengths.map((n) => <button key={n} type="button" className={minutes === n ? "chosen" : ""} aria-pressed={minutes === n} onClick={() => { setMinutes(n); pick(theme, n); }}>{n} Min.</button>)}
         </div>
-        <div className="selection-summary"><span>{clips.length ? `${clips.length} Psalmen · ${time(total)}` : "Noch keine Auswahl"}</span>
+        <div className="selection-summary"><span>{clips.length ? `${clips.length} ${clips.length === 1 ? "Psalm" : "Psalmen"} · ${time(total)}` : "Noch keine Auswahl"}</span>
           <button type="button" onClick={() => pick()}>Neu mischen</button></div>
         {clips.length > 0 && <p className="hint">{clips.map((clip) => clip.label).join(" · ")}</p>}
       </section>
@@ -46,6 +51,7 @@ export default function MobileFlow(props) {
           {job.url && <a className="primary" href={job.url}>MP4 herunterladen</a>}
           {job.log && <a href={job.log} target="_blank" rel="noreferrer">Protokoll öffnen</a>}
         </div>}
+        <CopyHelpers platform={platform} theme={theme} minutes={minutes} psalms={clips.map((clip) => clip.label)} />
       </section>
     </div>
     <details className="more-options" open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
@@ -60,7 +66,7 @@ export default function MobileFlow(props) {
         <aside className="panel settings"><h2>Bild und Ton</h2>
           <label>Darstellung<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="still">Standbild</option><option value="motion">Sanfte Bewegung</option><option value="video">Video</option></select></label>
           <label>Musiklautstärke · {Math.round(volume * 100)} %<input type="range" min="0" max=".5" step=".01" value={volume} onChange={(e) => setVolume(Number(e.target.value))} /></label>
-          <label>Seitenverhältnis<select value={format} onChange={(e) => setFormat(e.target.value)}><option value="landscape">YouTube · 16:9</option><option value="portrait">Shorts · 9:16</option></select></label>
+          <label>Seitenverhältnis<select value={format} onChange={(e) => setFormat(e.target.value)}><option value="landscape">YouTube · 16:9</option><option value="portrait">TikTok und Shorts · 9:16</option></select></label>
           <label>Auflösung<select value={resolution} onChange={(e) => setResolution(e.target.value)}><option value="1080">1080p</option><option value="720">720p</option></select></label>
           {!background && credits && <>
             <h2>Bildnachweise</h2>

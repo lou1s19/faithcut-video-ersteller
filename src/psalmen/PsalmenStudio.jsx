@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
+import { choosePsalms, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
 
 const MUSIC_KEY = "psalmen-musik";
+const PLATFORM_KEY = "psalmen-plattform";
+
+function rememberedPlatform() {
+  try { return localStorage.getItem(PLATFORM_KEY) === "tiktok" ? "tiktok" : "youtube"; } catch { return "youtube"; }
+}
 
 function rememberedMusic() {
   try { return localStorage.getItem(MUSIC_KEY); } catch { return null; }
@@ -16,7 +21,8 @@ export default function PsalmenStudio() {
   const [serviceError, setServiceError] = useState("");
   const [clips, setClips] = useState([]);
   const [theme, setTheme] = useState("Ruhe");
-  const [minutes, setMinutes] = useState(30);
+  const [platform, setPlatform] = useState(rememberedPlatform);
+  const [minutes, setMinutes] = useState(() => platformDefaults(platform).minutes);
   const [translation, setTranslation] = useState("HFA");
   const [collection, setCollection] = useState("Psalmen");
   const [editing, setEditing] = useState(null);
@@ -27,7 +33,7 @@ export default function PsalmenStudio() {
   const [musicUpload, setMusicUpload] = useState(null);
   const [mode, setMode] = useState("still");
   const [volume, setVolume] = useState(0.12);
-  const [format, setFormat] = useState("landscape");
+  const [format, setFormat] = useState(() => platformDefaults(platform).format);
   const [resolution, setResolution] = useState("1080");
   const [needsLogin, setNeedsLogin] = useState(false);
   const [password, setPassword] = useState("");
@@ -210,6 +216,14 @@ export default function PsalmenStudio() {
   function pick(selectedTheme = theme, selectedMinutes = minutes) {
     random(rows, selectedTheme, selectedMinutes);
   }
+  function choosePlatform(next) {
+    const defaults = platformDefaults(next);
+    setPlatform(next);
+    setFormat(defaults.format);
+    setMinutes(defaults.minutes);
+    try { localStorage.setItem(PLATFORM_KEY, next); } catch {}
+    pick(theme, defaults.minutes);
+  }
   async function saveEditorial() {
     try {
       const result = await api("/catalog/import", json("POST", editorialCatalog));
@@ -309,7 +323,7 @@ export default function PsalmenStudio() {
     );
   }
   return <MobileFlow {...{
-    rows, setRows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes,
+    rows, setRows, visibleRows, clips, setClips, theme, setTheme, minutes, setMinutes, platform, choosePlatform,
     pick, message, setMessage, background, setBackground, music, setMusic,
     mode, setMode, volume, setVolume, format, setFormat, resolution, setResolution,
     translation, setTranslation, collection, setCollection, editing, setEditing,

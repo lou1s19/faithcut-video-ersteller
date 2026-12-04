@@ -19,7 +19,23 @@
 .psalmen-studio .step-number { position: absolute; top: 19px; left: 21px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e8dbbd; color: #211e19; font-weight: 700; }
 .psalmen-studio .theme-grid, .psalmen-studio .length-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
 .psalmen-studio .length-grid { grid-template-columns: repeat(5, 1fr); margin-top: 17px; }
+.psalmen-studio .length-grid.short-lengths { grid-template-columns: repeat(4, 1fr); }
 .psalmen-studio .theme-grid button, .psalmen-studio .length-grid button { min-height: 47px; border-radius: 10px; font-size: 14px; }
+.psalmen-studio .platform-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 17px; }
+.psalmen-studio .platform-grid button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 60px; border-radius: 10px; font-size: 16px; }
+.psalmen-studio .platform-grid small { font-size: 12px; color: var(--muted); }
+.psalmen-studio .platform-grid .chosen small { color: #ddd; }
+.psalmen-studio .copy-helpers { display: grid; gap: 16px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+.psalmen-studio .copy-helpers h3 { font-size: 15px; }
+.psalmen-studio .copy-item { display: grid; gap: 8px; }
+.psalmen-studio .copy-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.psalmen-studio .copy-head button, .psalmen-studio .copy-actions button { min-height: 44px; min-width: 96px; }
+.psalmen-studio .copy-item textarea { font: inherit; font-size: 12px; line-height: 1.5; color: #ccc; resize: vertical; }
+.psalmen-studio .copy-searches { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.psalmen-studio .copy-search { display: grid; gap: 6px; }
+.psalmen-studio .copy-search input { min-height: 44px; font-size: 14px; }
+.psalmen-studio .copy-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.psalmen-studio .copy-actions a { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid #515151; border-radius: 5px; color: #eee; font-size: 13px; text-decoration: none; text-align: center; }
 .psalmen-studio .chosen { border-color: #e8dbbd !important; background: #3a362c !important; color: #fff !important; }
 .psalmen-studio .selection-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 8px; }
 .psalmen-studio .selection-summary button { white-space: nowrap; }
@@ -43,6 +59,7 @@
   .psalmen-studio .step-number { top: 16px; left: 15px; }
   .psalmen-studio .theme-grid { grid-template-columns: repeat(3, 1fr); }
   .psalmen-studio .length-grid { grid-template-columns: repeat(3, 1fr); }
+  .psalmen-studio .length-grid.short-lengths { grid-template-columns: repeat(4, 1fr); }
   .psalmen-studio .theme-grid button, .psalmen-studio .length-grid button { min-height: 48px; }
   .psalmen-studio .background-choice { grid-template-columns: 1fr; }
   .psalmen-studio .advanced-layout { display: flex; flex-direction: column; }

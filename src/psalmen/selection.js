@@ -5,6 +5,15 @@ export const THEMES = [
   "Dank", "Lob", "Vergebung", "Angst", "Klage", "Führung",
 ];
 
+export const PLATFORMS = {
+  youtube: { label: "YouTube", format: "landscape", lengths: [10, 20, 30, 40, 60], minutes: 30 },
+  tiktok: { label: "TikTok", format: "portrait", lengths: [1, 2, 3, 5], minutes: 2 },
+};
+
+export function platformDefaults(platform) {
+  return PLATFORMS[platform] ?? PLATFORMS.youtube;
+}
+
 const editorial = new Map(catalog.map((entry) => [entry.filename.toUpperCase(), entry]));
 
 // Must match the intro, outro and pause lengths in scripts/psalmen_render.py.
@@ -43,6 +52,7 @@ export function choosePsalms(rows, theme, minutes, random = Math.random) {
   // Several shuffled greedy passes produce a close duration without cutting a reading.
   let best = [];
   let bestDistance = Infinity;
+  const overshoot = Math.min(30, target * 0.15);
   for (let attempt = 0; attempt < 80; attempt++) {
     const shuffled = [...eligible];
     for (let i = shuffled.length - 1; i > 0; i--) {
@@ -53,7 +63,7 @@ export function choosePsalms(rows, theme, minutes, random = Math.random) {
     let seconds = 0;
     for (const row of shuffled) {
       const next = seconds + row.duration + (picked.length ? PAUSE_SECONDS : INTRO_SECONDS + OUTRO_SECONDS);
-      if (next <= target + 30) {
+      if (next <= target + overshoot) {
         picked.push(row);
         seconds = next;
       }
@@ -65,7 +75,7 @@ export function choosePsalms(rows, theme, minutes, random = Math.random) {
     }
     if (distance <= 15) break;
   }
-  if (!best.length) throw new Error("Keine vollständige Aufnahme passt in diese Länge.");
+  if (!best.length) throw new Error("Für diese Länge ist kein Psalm zu diesem Thema kurz genug. Wähle bitte eine längere Dauer.");
   return best.map((row) => ({
     key: crypto.randomUUID(), id: row.id, start: 0, end: row.duration, label: row.title,
   }));
