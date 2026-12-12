@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-12 (2)
+- Natur: Das Intro-Bild blendet 0,8 s weich in den ersten Clip über (Balken und runde Ecken blenden mit), zwischen den Clips bleiben harte Schnitte.
+- Natur: Die Stimme beginnt immer nach 1 s, auch ohne Intro-Bild (`selection.js`, `core.mjs`, `psalmen_render.py`).
+- Natur-Clips: Sättigung +25 %, Helligkeit leicht runter (`NATUR_GRADE`), damit die Untertitel besser stehen. Das Intro-Bild bleibt unverändert.
+- App: Ohne gemerkte Wahl ist das erste Bild der Bibliothek das Intro-Bild, nur „Ohne Intro-Bild“ schaltet es ab (`psalmen-intro` = `ohne`). Schritt 3 zeigt, ob ein Intro-Bild dabei ist.
+- App: Musik bei Jesus und Natur standardmäßig 20 % statt 12 %, Ruhig bleibt bei 12 %.
+
 ## 2026-12-12
 - Natur nach Vorbildvideo: Fenster ist jetzt ein Quadrat über die volle Breite (1080 statt 1000 px, Clips sind 1080x1080 und werden nicht mehr skaliert), ohne Farblook und Vignette.
 - Natur: harte Schnitte statt Überblendung, auch vom Intro-Bild zum ersten Clip; keine Einblendung aus Schwarz mehr (Bild eins ist das TikTok-Cover). Jesus blendet weiter über.

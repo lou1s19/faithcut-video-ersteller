@@ -84,7 +84,7 @@ describe("TikTok styles", () => {
   it("counts the short pauses of the word-by-word styles", () => {
     const clips = [{ start: 0, end: 30 }, { start: 5, end: 25 }];
     expect(videoSeconds(clips, "jesus")).toBeCloseTo(50 + 1 + 0.8);
-    expect(videoSeconds(clips, "natur")).toBeCloseTo(51.8);
+    expect(videoSeconds(clips, "natur")).toBeCloseTo(52.8);
     expect(videoSeconds(clips, "ruhig")).toBe(50 + 5 + 3 + 8);
     expect(videoSeconds([], "jesus")).toBe(0);
   });
@@ -102,12 +102,11 @@ describe("TikTok styles", () => {
 });
 
 describe("natur intro and hook", () => {
-  it("adds one second of lead only for natur with an intro picture", () => {
+  it("adds one second of lead for natur only", () => {
     const clips = [{ start: 0, end: 30 }];
-    expect(videoSeconds(clips, "natur", true)).toBeCloseTo(31.8);
-    expect(videoSeconds(clips, "natur", false)).toBeCloseTo(30.8);
-    expect(videoSeconds(clips, "jesus", true)).toBeCloseTo(30.8);
-    expect(videoSeconds([], "natur", true)).toBe(0);
+    expect(videoSeconds(clips, "natur")).toBeCloseTo(31.8);
+    expect(videoSeconds(clips, "jesus")).toBeCloseTo(30.8);
+    expect(videoSeconds([], "natur")).toBe(0);
   });
   it("lists only uploaded pictures as intro candidates", () => {
     const id = (ext) => "a".repeat(32) + ext;

@@ -47,15 +47,16 @@ export function pacing(style = "ruhig") {
   return knownStyle(style) === "ruhig" ? RELAXED_PACING : STYLE_PACING;
 }
 
-export function relaxationSeconds(count, style = "ruhig", intro = false) {
+export function relaxationSeconds(count, style = "ruhig") {
   const { lead, pause, tail } = pacing(style);
-  const introLead = intro && style === "natur" ? INTRO_LEAD_SECONDS : 0;
-  return count ? lead + introLead + tail + (count - 1) * pause : 0;
+  // Natur: the voice starts one second in, with or without an intro picture.
+  const naturLead = style === "natur" ? INTRO_LEAD_SECONDS : 0;
+  return count ? lead + naturLead + tail + (count - 1) * pause : 0;
 }
 
-export function videoSeconds(clips, style = "ruhig", intro = false) {
+export function videoSeconds(clips, style = "ruhig") {
   const readings = clips.reduce((sum, clip) => sum + Math.max(0, clip.end - clip.start), 0);
-  return readings + relaxationSeconds(clips.length, style, intro);
+  return readings + relaxationSeconds(clips.length, style);
 }
 
 export function imageItems(library) {

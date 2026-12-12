@@ -207,7 +207,7 @@ export function validateRender(request, rowsById) {
   const styled = style !== "ruhig";
   const relaxation = !styled && request.relaxation === true;
   const gaps = Math.max(0, cleanClips.length - 1);
-  const lead = style === "natur" && request.intro != null ? 1 : 0;
+  const lead = style === "natur" ? 1 : 0;
   if (total + (relaxation ? 13 + gaps * 3 : styled ? lead + 0.8 + gaps : 0) > MAX_VIDEO_SECONDS)
     throw new HttpError(400, "Maximale Videolänge ist vier Stunden.");
   const mode = request.mode ?? "still";

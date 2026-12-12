@@ -9,6 +9,9 @@ const MUSIC_KEY = "psalmen-musik";
 const PLATFORM_KEY = "psalmen-plattform";
 const STYLE_KEY = "psalmen-stil";
 const INTRO_KEY = "psalmen-intro";
+const NO_INTRO = "ohne";
+// Music under the TikTok styles is a little louder than under the calm YouTube look.
+const DEFAULT_VOLUME = { ruhig: 0.12, jesus: 0.2, natur: 0.2 };
 
 function rememberedPlatform() {
   try { return localStorage.getItem(PLATFORM_KEY) === "tiktok" ? "tiktok" : "youtube"; } catch { return "youtube"; }
@@ -39,7 +42,6 @@ export default function PsalmenStudio() {
   const [images, setImages] = useState([]);
   const [intro, setIntro] = useState(null);
   const [introUpload, setIntroUpload] = useState(null);
-  const useIntro = activeStyle === "natur" && intro;
   const [translation, setTranslation] = useState("HFA");
   const [collection, setCollection] = useState("Psalmen");
   const [editing, setEditing] = useState(null);
@@ -49,7 +51,8 @@ export default function PsalmenStudio() {
   const [music, setMusic] = useState(null);
   const [musicUpload, setMusicUpload] = useState(null);
   const [mode, setMode] = useState("still");
-  const [volume, setVolume] = useState(0.12);
+  const [chosenVolume, setVolume] = useState(null);
+  const volume = chosenVolume ?? DEFAULT_VOLUME[activeStyle];
   const [format, setFormat] = useState(() => platformDefaults(platform).format);
   const [resolution, setResolution] = useState("1080");
   const [needsLogin, setNeedsLogin] = useState(false);
@@ -60,7 +63,7 @@ export default function PsalmenStudio() {
   const [plan, setPlan] = useState([]);
   const [tracks, setTracks] = useState([]);
   const visibleRows = useMemo(() => rows.map(withEditorial), [rows]);
-  const total = videoSeconds(clips, activeStyle, Boolean(useIntro));
+  const total = videoSeconds(clips, activeStyle);
   function loadCatalog() {
     return api("/catalog")
       .then((result) => {
@@ -93,8 +96,10 @@ export default function PsalmenStudio() {
         if (musicId) setMusic((current) => current || audio.find((item) => item.id === musicId) || null);
         const pictures = imageItems(items);
         setImages(pictures);
+        // Without a remembered choice the first picture is the intro; only "Ohne Intro-Bild" turns it off.
         const introId = remembered(INTRO_KEY);
-        if (introId) setIntro((current) => current || pictures.find((item) => item.id === introId) || null);
+        if (introId !== NO_INTRO)
+          setIntro((current) => current || pictures.find((item) => item.id === introId) || pictures[0] || null);
       })
       .catch(() => { setTracks([]); setImages([]); });
   }
@@ -142,7 +147,7 @@ export default function PsalmenStudio() {
   }
   function chooseIntro(item) {
     setIntro(item);
-    try { localStorage.setItem(INTRO_KEY, item?.id || ""); } catch {}
+    try { localStorage.setItem(INTRO_KEY, item?.id || NO_INTRO); } catch {}
   }
   async function addIntro(file) {
     if (!file || introUpload) return;

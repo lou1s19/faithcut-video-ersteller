@@ -53,8 +53,12 @@ INTRO_FRAMES = 75
 NATUR_WINDOW_RATIO = 1.0
 # Share of the window the white bar with the opening line takes above the intro picture.
 HOOK_BAR_SHARE = 0.21
+# Natur: the voice waits this long, with or without an intro picture.
 INTRO_LEAD_SECONDS = 1.0
+# Natur clips: a little more colour and slightly darker, so the white subtitles stand out.
+NATUR_GRADE = 'eq=saturation=1.25:brightness=-0.05'
 HOOK_UNTIL_FRAME = INTRO_FRAMES
+HOOK_FADE_MS = 300
 STARTS_FILE = 'starts.json'
 # The heading ends shortly before the body starts; this keeps the breath before the first word.
 BODY_START_MARGIN = 0.15
@@ -775,10 +779,10 @@ def style_shots(total_frames, files, order, source):
 
 def style_timeline(lengths, style, files, seed, intro=None, bar=False):
     """TikTok styles: the readings follow each other with a short pause, the picture is a row of
-    fixed-length shots that ignores where a psalm starts. A natur intro picture stands first and is
-    cut hard to the first clip; the voice waits INTRO_LEAD_SECONDS for it. `bar` leaves room above
-    the picture for the white bar with the opening line."""
-    lead = INTRO_LEAD_SECONDS if intro and style == 'natur' else 0
+    fixed-length shots that ignores where a psalm starts. A natur intro picture stands first and
+    blends softly into the first clip, the clips themselves are cut hard; the natur voice waits
+    INTRO_LEAD_SECONDS. `bar` leaves room above the picture for the white bar with the opening line."""
+    lead = INTRO_LEAD_SECONDS if style == 'natur' else 0
     readings, cursor = [], lead
     for length in lengths:
         readings.append(cursor)
@@ -787,11 +791,14 @@ def style_timeline(lengths, style, files, seed, intro=None, bar=False):
     total_frames = round(total * FPS)
     order = no_repeat_order(len(files), random.Random(f'{style}:{seed}'))
     source = 'kenburns' if style == 'jesus' else 'video'
-    if lead and total_frames > INTRO_FRAMES:
-        shots, xfade = style_shots(total_frames - INTRO_FRAMES, files, order, source)
+    if intro and style == 'natur' and total_frames - INTRO_FRAMES > STYLE_XFADE_FRAMES:
+        shots, _ = style_shots(total_frames - INTRO_FRAMES, files, order, source)
+        # The only blend in a natur video; render_chunk blends wherever a shot has a head.
+        xfade = STYLE_XFADE_FRAMES
         for shot in shots:
             shot['start'] += INTRO_FRAMES
-        intro_shot = {'kind': 'shot', 'start': 0, 'frames': INTRO_FRAMES, 'head': 0, 'tail': 0,
+        shots[0]['head'] = xfade
+        intro_shot = {'kind': 'shot', 'start': 0, 'frames': INTRO_FRAMES + xfade, 'head': 0, 'tail': xfade,
                       'file': intro, 'source': 'intro', 'bar': bool(bar)}
         segments = [intro_shot, *shots]
     else:
@@ -846,7 +853,8 @@ def hook_bar(width, height):
 
 
 def shot_grade(segment):
-    """Natur clips and the intro picture keep their own colours; the grade and vignette made them dull."""
+    """Only the Jesus pictures get the calm grade with vignette; natur clips get NATUR_GRADE in
+    shot_filter and the intro picture stays as it is."""
     return segment.get('source') == 'kenburns'
 
 
@@ -869,7 +877,7 @@ def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0
     else:
         upright = 'transpose=2,' if segment.get('file') in SIDEWAYS_CLIPS else ''
         chain = (upright + base_filter('video', w, h, frames, first, loop_at, grade=False)
-                 + f',pad={width}:{height}:{x}:{y}:black')
+                 + f',{NATUR_GRADE},pad={width}:{height}:{x}:{y}:black')
     # Video time, not segment time: one subtitle file serves every piece of every chunk.
     chain += f',trim=end_frame={end - first},setpts=PTS-STARTPTS+{segment["start"] + first}/({FPS}*TB)'
     if subtitles:
@@ -986,14 +994,15 @@ def hook_layout(hook, width, height):
     return lines, size
 
 
-def hook_events(hook, width, height, until):
+def hook_events(hook, width, height, until, fade_ms=HOOK_FADE_MS):
     w, _, x, y = natur_window(width, height)
     bar = hook_bar(width, height)
     lines, size = hook_layout(hook, width, height)
     rect = f'm {x} {y} l {x + w} {y} l {x + w} {y + bar} l {x} {y + bar}'
     text = '\\N'.join(lines)
-    return [(2, 0, until, 'Shape', f'{{\\an7\\pos(0,0)\\1c&HFFFFFF&\\p1}}{rect}'),
-            (3, 0, until, 'Hook', f'{{\\an5\\pos({x + w // 2},{y + bar // 2})\\fs{size}}}{text}')]
+    fade = f'\\fad(0,{fade_ms})'
+    return [(2, 0, until, 'Shape', f'{{\\an7\\pos(0,0)\\1c&HFFFFFF&{fade}\\p1}}{rect}'),
+            (3, 0, until, 'Hook', f'{{\\an5\\pos({x + w // 2},{y + bar // 2})\\fs{size}{fade}}}{text}')]
 
 
 def corner_masks(w, h, x, y, r):
@@ -1018,14 +1027,18 @@ def build_ass(request, plan, words, width, height):
     else:
         w, h, x, y = natur_window(width, height)
         text_y, handle_y = y + h // 2, y + h - round(45 * u)
-        # The intro picture has square corners, the clips after it round ones.
+        # The intro picture has square corners; bar and corners change while it blends into the first clip.
         has_intro = any(s.get('source') == 'intro' for s in plan.get('segments', []))
+        blend = plan.get('xfade', 0) if has_intro else 0
+        blend_ms = blend * 1000 // FPS
         events.append((0, min(INTRO_FRAMES, total) if has_intro else 0, total, 'Shape',
-                       f'{{\\an7\\pos(0,0)\\p1}}{corner_masks(w, h, x, y, round(70 * u))}'))
+                       f'{{\\an7\\pos(0,0)' + (f'\\fad({blend_ms},0)' if blend else '') + '\\p1}'
+                       + corner_masks(w, h, x, y, round(70 * u))))
         lines = subtitle_lines(request, plan, words)
         hook = clean_text(request.get('hook') or '')
         if hook:
-            events += hook_events(hook, width, height, min(HOOK_UNTIL_FRAME, total))
+            events += hook_events(hook, width, height, min(HOOK_UNTIL_FRAME + blend, total),
+                                  blend_ms or HOOK_FADE_MS)
     handle = clean_text(request.get('channel') or CHANNEL_HANDLE)
     events.append((1, 0, total, 'Handle', f'{{\\an5\\pos({width // 2},{handle_y})}}{handle}'))
     # Fades as black ASS layers in video time, so they survive any chunk cut.
@@ -1037,8 +1050,9 @@ def build_ass(request, plan, words, width, height):
         events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
     events.append((9, total - fade_out, total, 'Shape',
                    f'{{\\an7\\pos(0,0)\\fad({(fade_out - 1) * 1000 // FPS},0)\\p1}}{black}'))
-    # The intro picture carries the hook; subtitles start with the first clip.
-    intro_end = INTRO_FRAMES if any(s.get('source') == 'intro' for s in plan.get('segments', [])) else 0
+    # The intro picture carries the hook; subtitles start once the first clip has blended in.
+    has_intro = any(s.get('source') == 'intro' for s in plan.get('segments', []))
+    intro_end = INTRO_FRAMES + plan.get('xfade', 0) if has_intro else 0
     for line in lines:
         texts = [text for _, text in line['words']]
         for start, stop, visible in line_events(line):

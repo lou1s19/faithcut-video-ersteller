@@ -49,7 +49,7 @@ export default function MobileFlow(props) {
       </section>
       <MediaStep {...{ style, images, intro, chooseIntro, addIntro, introUpload, deleteIntro, background, setBackground, setMode, media, stock, plan, replan, tracks, music, chooseMusic, addMusic, musicUpload, deleteMusic }} />
       <section className="panel step create-step"><span className="step-number">3</span><h2>Video erstellen</h2>
-        <p className="hint">{format === "landscape" ? "16:9" : "9:16"}{platform === "tiktok" ? ` · Stil ${STYLES[style].label}` : ""} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}</p>
+        <p className="hint">{format === "landscape" ? "16:9" : "9:16"}{platform === "tiktok" ? ` · Stil ${STYLES[style].label}` : ""} · {clips.length ? time(total) : `${minutes} Minuten`} · {music ? `Musik: ${music.name}` : "ohne Musik"}{style === "natur" ? (intro ? ` · Intro-Bild: ${intro.name}` : " · ohne Intro-Bild (Schritt 2)") : ""}</p>
         {style === "natur" && <div className="hook-field">
           <label>Satz oben im Fenster, die ersten 3 Sekunden (leer lassen für keinen)
             <input type="text" maxLength={80} value={hook} onChange={(e) => setHook(e.target.value)} placeholder="Zum Beispiel: Hör das vor dem Einschlafen" />
