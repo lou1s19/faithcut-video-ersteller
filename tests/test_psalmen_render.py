@@ -485,7 +485,8 @@ class StylePlanTest(unittest.TestCase):
     def test_natur_rotation(self):
         plan = r.request_plan(styled('natur', 61.3, 12))[2]
         self.assert_exact(plan)
-        self.assertEqual(plan['xfade'], r.STYLE_XFADE_FRAMES)
+        self.assertEqual(plan['xfade'], 0)
+        self.assertTrue(all(s['head'] == 0 and s['tail'] == 0 for s in plan['segments']))
         steps = [b['start'] - a['start'] for a, b in zip(plan['segments'], plan['segments'][1:])]
         self.assertTrue(all(120 <= step <= 130 for step in steps))
         files = [s['file'] for s in plan['segments']]
@@ -559,20 +560,28 @@ class ShotFilterTest(unittest.TestCase):
         self.assertNotIn('lutyuv', chain.split('vignette')[-1])
         self.assertTrue(chain.endswith('setpts=PTS-STARTPTS,format=yuv420p'))
 
-    def test_natur_shot_is_a_centered_square_and_continues_when_split(self):
-        shot = {'start': 115, 'frames': 135}
+    def test_natur_shot_is_a_full_width_square_and_continues_when_split(self):
+        shot = {'start': 115, 'frames': 135, 'source': 'video'}
         chain = r.shot_filter(1080, 1920, 'video', shot, None, 60, 135, 2.4)
-        self.assertIn('scale=1000:1000', chain)
-        self.assertIn('pad=1080:1920:40:460:black', chain)
+        self.assertIn('scale=1080:1080', chain)
+        self.assertIn('pad=1080:1920:0:420:black', chain)
         self.assertIn('trim=start_frame=60', chain)
         self.assertIn('setpts=PTS-STARTPTS+175/(25*TB)', chain)
         self.assertNotIn('ass=', chain)
-        self.assertEqual(r.natur_square(720, 1280), (666, 27, 307))
+        self.assertEqual(r.natur_window(720, 1280), (720, 720, 0, 280))
         self.assertNotIn('transpose', chain)
+
+    def test_natur_clips_keep_their_own_colours(self):
+        shot = {'start': 0, 'frames': 125, 'source': 'video'}
+        self.assertNotIn('vignette', r.shot_filter(1080, 1920, 'video', shot, None, 0, 125))
+        self.assertFalse(r.shot_grade(shot))
+        self.assertFalse(r.shot_grade({'source': 'intro'}))
+        self.assertTrue(r.shot_grade({'source': 'kenburns'}))
+        self.assertNotIn(r.GRADE, r.photo_filter('still', 1080, 852, grade=False))
 
     def test_sideways_clips_are_turned_upright_before_the_crop(self):
         shot = {'start': 0, 'frames': 125, 'file': sorted(r.SIDEWAYS_CLIPS)[0]}
-        self.assertTrue(r.shot_filter(1080, 1920, 'video', shot, None, 0, 125).startswith('transpose=2,scale=1000:1000'))
+        self.assertTrue(r.shot_filter(1080, 1920, 'video', shot, None, 0, 125).startswith('transpose=2,scale=1080:1080'))
 
 
 class SubtitleTest(unittest.TestCase):
@@ -633,9 +642,9 @@ class SubtitleTest(unittest.TestCase):
         self.assertIn('Dialogue: 1,0:00:00.00,0:00:00.40,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur1}Der {\\alpha&HFF&}Herr.', ass)
         self.assertIn('Dialogue: 1,0:00:00.40,0:00:01.92,Sub,,0,0,0,,{\\an5\\pos(540,960)\\blur1}Der Herr.', ass)
         self.assertIn('Dialogue: 0,0:00:00.00,0:00:10.80,Shape', ass)
-        self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1415)}@hoffnungaufjesus', ass)
+        self.assertIn('Dialogue: 1,0:00:00.00,0:00:10.80,Handle,,0,0,0,,{\\an5\\pos(540,1455)}@hoffnungaufjesus', ass)
         self.assertNotIn(',Hook,', ass)
-        self.assertIn('Style: Sub,Liberation Serif,78,', ass)
+        self.assertIn('Style: Sub,Liberation Serif,46,&H00FFFFFF,&H00FFFFFF,&H30000000,&H50000000,0,', ass)
 
     def test_subtitles_wait_for_the_intro_picture_to_end(self):
         plan = {'frames': 270, 'readings': [1.0], 'segments': [{'source': 'intro'}, {'source': 'video'}]}
@@ -646,12 +655,10 @@ class SubtitleTest(unittest.TestCase):
         self.assertIn('Dialogue: 1,0:00:03.20,', subs[0])
         self.assertTrue(subs[0].endswith('}ist.'))
 
-    def test_fades_from_and_to_black(self):
+    def test_natur_starts_on_its_first_picture_and_fades_to_black(self):
         ass = r.build_ass(styled('natur', 10), {'frames': 270, 'readings': [0]}, {}, 1080, 1920)
-        self.assertIn('Dialogue: 9,0:00:00.00,0:00:00.48,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(0,480)\\p1}m 0 0 l 1080 0 l 1080 1920 l 0 1920', ass)
+        self.assertEqual(ass.count('Dialogue: 9,'), 1)
         self.assertIn('Dialogue: 9,0:00:09.28,0:00:10.80,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(1480,0)\\p1}', ass)
-        short = r.build_ass(styled('natur', 1), {'frames': 10, 'readings': [0]}, {}, 1080, 1920)
-        self.assertIn('Dialogue: 9,0:00:00.00,0:00:00.40,Shape', short)
 
     def test_jesus_ass_has_handle_and_fades_but_no_subtitles(self):
         out = io.StringIO()
@@ -701,7 +708,7 @@ class NaturIntroTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_intro_shot_blends_into_the_clips_and_delays_the_voice(self):
+    def test_intro_shot_cuts_hard_to_the_clips_and_delays_the_voice(self):
         request = styled('natur', 20, 9, intro='f' * 32 + '.jpg')
         plan = r.request_plan(request)[2]
         self.assertAlmostEqual(plan['total'], 1.0 + 20 + 1.0 + 9 + 0.8)
@@ -711,20 +718,20 @@ class NaturIntroTest(unittest.TestCase):
         self.assertEqual(r.audio_pieces([20, 9], False, plan['pacing']),
                          [('silence', 1.0), ('clip', 0), ('silence', 1.0), ('clip', 1), ('silence', 0.8)])
         intro, first = plan['segments'][:2]
-        self.assertEqual(intro, {'kind': 'shot', 'start': 0, 'frames': 95, 'head': 0, 'tail': 20,
-                                 'file': 'f' * 32 + '.jpg', 'source': 'intro', 'zoom': 0.03})
-        self.assertEqual((first['start'], first['head'], first['source']), (75, 20, 'video'))
-        self.assertEqual(plan['xfade'], 20)
+        self.assertEqual(intro, {'kind': 'shot', 'start': 0, 'frames': 75, 'head': 0, 'tail': 0,
+                                 'file': 'f' * 32 + '.jpg', 'source': 'intro', 'bar': False})
+        self.assertEqual((first['start'], first['head'], first['source']), (75, 0, 'video'))
+        self.assertEqual(plan['xfade'], 0)
         segments = plan['segments']
         for before, after in zip(segments, segments[1:]):
-            self.assertEqual(before['start'] + before['frames'] - plan['xfade'], after['start'])
+            self.assertEqual(before['start'] + before['frames'], after['start'])
         self.assertEqual(segments[-1]['start'] + segments[-1]['frames'], plan['frames'])
-        self.assertTrue(all(seg['frames'] - seg['head'] - seg['tail'] >= 1 for seg in segments))
+        self.assertEqual(r.timeline_regions(plan)[:2], [('body', 0, 0, 75), ('body', 1, 75, segments[1]['frames'] + 75)])
 
-    def test_intro_with_a_single_clip_shot_still_crossfades(self):
+    def test_intro_with_a_single_clip_shot(self):
         plan = r.request_plan(styled('natur', 3, intro='f' * 32 + '.jpg'))[2]
         self.assertEqual([seg['source'] for seg in plan['segments']], ['intro', 'video'])
-        self.assertEqual(plan['segments'][1]['head'], 20)
+        self.assertEqual(plan['segments'][1]['head'], 0)
         self.assertEqual(plan['segments'][1]['start'] + plan['segments'][1]['frames'], plan['frames'])
 
     def test_without_intro_nothing_changes(self):
@@ -737,52 +744,57 @@ class NaturIntroTest(unittest.TestCase):
         self.assertEqual(plan['readings'], [0.0])
         self.assertNotIn('intro', {seg['source'] for seg in plan['segments']})
 
-    def test_intro_picture_fills_the_square_and_comes_from_the_media_release(self):
-        request = styled('natur', 20, intro='f' * 32 + '.jpg')
+    def test_intro_picture_stands_still_below_the_bar_and_comes_from_the_media_release(self):
+        request = styled('natur', 20, intro='f' * 32 + '.jpg', hook='Hör zu')
         plan = r.request_plan(request)[2]
         intro = plan['segments'][0]
-        chain = r.shot_filter(1080, 1920, 'kenburns', intro, None, 0, 95)
-        self.assertIn("z='1+0.03*(on+0)/94'", chain)
-        self.assertIn('s=1000x1000', chain)
-        self.assertIn('pad=1080:1920:40:460:black', chain)
-        self.assertEqual(r.shot_canvas(intro, 1080, 1920), (1000, 1000))
+        self.assertTrue(intro['bar'])
+        bar = r.hook_bar(1080, 1920)
+        self.assertEqual(bar, 226)
+        chain = r.shot_filter(1080, 1920, 'still', intro, None, 0, 75)
+        self.assertNotIn('zoompan', chain)
+        self.assertIn(f'pad=1080:1920:0:{420 + bar}:black', chain)
+        self.assertEqual(r.shot_canvas(intro, 1080, 1920), (1080, 1080 - bar))
         self.assertEqual(r.shot_canvas(plan['segments'][1], 1080, 1920), (1080, 1920))
-        self.assertEqual(r.segment_source(request, Path('w'), intro), (Path('w') / ('f' * 32 + '.jpg'), 'kenburns'))
-        needed = r.chunk_backgrounds(request, plan, [(0, 0, 95), (1, 0, 20)])
+        self.assertEqual(r.segment_source(request, Path('w'), intro), (Path('w') / ('f' * 32 + '.jpg'), 'still'))
+        needed = r.chunk_backgrounds(request, plan, [(0, 0, 75), (1, 0, 20)])
         self.assertEqual(needed['media'], ['f' * 32 + '.jpg'])
         self.assertEqual(needed['tiktok'], [plan['segments'][1]['file']])
 
+    def test_without_a_sentence_the_intro_picture_fills_the_window(self):
+        plan = r.request_plan(styled('natur', 20, intro='f' * 32 + '.jpg'))[2]
+        intro = plan['segments'][0]
+        self.assertEqual(r.shot_canvas(intro, 1080, 1920), (1080, 1080))
+        self.assertIn('pad=1080:1920:0:420:black', r.shot_filter(1080, 1920, 'still', intro, None, 0, 75))
+
 
 class HookTest(unittest.TestCase):
-    def test_box_sits_inside_the_square_near_its_top(self):
+    def test_sentence_stays_on_one_line_when_it_fits(self):
+        lines, size = r.hook_layout('Wie ich schlafe, während ich das höre …', 1080, 1920)
+        self.assertEqual(lines, ['Wie ich schlafe, während ich das höre …'])
+        self.assertTrue(40 <= size <= r.HOOK_SIZE)
+        self.assertEqual(r.hook_layout('Schlaf gut', 1080, 1920), (['Schlaf gut'], r.HOOK_SIZE))
+
+    def test_long_sentence_gets_two_lines_that_fit(self):
         for width, height in ((1080, 1920), (720, 1280)):
-            side, sx, sy = r.natur_square(width, height)
-            x, y, w, h, lines, _ = r.hook_box('Wie ich schlafe, während ich das höre …', width, height)
-            self.assertEqual(y, sy + round(60 * width / 1080))
-            self.assertGreaterEqual(x, sx + round(50 * width / 1080))
-            self.assertLessEqual(x + w, sx + side - round(50 * width / 1080) + 1)
-            self.assertAlmostEqual(x + w / 2, width / 2, delta=1)
-            self.assertLessEqual(len(lines), 2)
-            self.assertLess(y + h, sy + side // 2)
+            lines, size = r.hook_layout('x ' * 39 + 'x', width, height)
+            self.assertEqual(len(lines), 2)
+            self.assertLessEqual(max(len(line) for line in lines) * size * 0.56, width - 100 * width / 1080 + 1)
+            self.assertLess(2 * size * 1.25, r.hook_bar(width, height))
 
-    def test_short_hook_gets_a_narrow_box_long_hook_two_lines(self):
-        _, _, short_w, _, short_lines, _ = r.hook_box('Schlaf gut', 1080, 1920)
-        _, _, long_w, _, long_lines, _ = r.hook_box('x ' * 39, 1080, 1920)
-        self.assertEqual(len(short_lines), 1)
-        self.assertLess(short_w, 500)
-        self.assertEqual(len(long_lines), 2)
-        self.assertTrue(800 < long_w <= 900)
-        _, _, _, _, balanced, _ = r.hook_box('Wie ich schlafe, während ich das höre …', 1080, 1920)
-        self.assertEqual(balanced, ['Wie ich schlafe,', 'während ich das höre …'])
-
-    def test_hook_events_fade_and_end_with_the_intro(self):
+    def test_bar_is_white_spans_the_window_and_ends_with_the_intro(self):
         ass = r.build_ass(styled('natur', 10, hook='Hör {zu}'), {'frames': 270, 'readings': [0]}, {}, 1080, 1920)
-        self.assertIn('Dialogue: 2,0:00:00.20,0:00:03.00,Shape,,0,0,0,,{\\an7\\pos(0,0)\\1c&HFFFFFF&\\fad(300,300)\\p1}m ', ass)
-        self.assertIn('Dialogue: 3,0:00:00.20,0:00:03.00,Hook,,0,0,0,,{\\an5\\pos(540,', ass)
-        self.assertIn('\\fad(300,300)}Hör (zu)', ass)
+        self.assertIn('Dialogue: 2,0:00:00.00,0:00:03.00,Shape,,0,0,0,,{\\an7\\pos(0,0)\\1c&HFFFFFF&\\p1}'
+                      'm 0 420 l 1080 420 l 1080 646 l 0 646', ass)
+        self.assertIn('Dialogue: 3,0:00:00.00,0:00:03.00,Hook,,0,0,0,,{\\an5\\pos(540,533)\\fs50}Hör (zu)', ass)
         self.assertNotIn('Hook,,', r.build_ass(styled('jesus', 10, hook='Hallo'), {'frames': 270, 'readings': [0]}, {}, 1080, 1920))
         short = r.build_ass(styled('natur', 1, hook='Hallo'), {'frames': 30, 'readings': [0]}, {}, 1080, 1920)
-        self.assertIn('Dialogue: 3,0:00:00.20,0:00:01.20,Hook', short)
+        self.assertIn('Dialogue: 3,0:00:00.00,0:00:01.20,Hook', short)
+
+    def test_round_corners_start_after_the_intro_picture(self):
+        plan = {'frames': 270, 'readings': [1.0], 'segments': [{'source': 'intro'}, {'source': 'video'}]}
+        ass = r.build_ass(styled('natur', 10, intro='f' * 32 + '.jpg'), plan, {}, 1080, 1920)
+        self.assertIn('Dialogue: 0,0:00:03.00,0:00:10.80,Shape', ass)
 
 
 class BodyStartTest(unittest.TestCase):

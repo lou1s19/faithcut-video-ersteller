@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12
+- Natur nach Vorbildvideo: Fenster ist jetzt ein Quadrat über die volle Breite (1080 statt 1000 px, Clips sind 1080x1080 und werden nicht mehr skaliert), ohne Farblook und Vignette.
+- Natur: harte Schnitte statt Überblendung, auch vom Intro-Bild zum ersten Clip; keine Einblendung aus Schwarz mehr (Bild eins ist das TikTok-Cover). Jesus blendet weiter über.
+- Natur-Intro: Bild steht 3 s still (kein Zoom), der Satz (`hook`) steht schwarz in einem weißen Balken über dem Bild (21 % der Fensterhöhe), eckige Ecken; runde Ecken erst ab dem ersten Clip. Ohne Satz füllt das Bild das Fenster.
+- Natur-Untertitel kleiner und nicht mehr fett (46 px statt 78 px, dünne Kontur), passend zum Vorbild.
+
 ## 2026-12-04 (9)
 - Natur-Untertitel größer und fett (78 px, dunkle Kontur), erst ab Ende des Intro-Bilds sichtbar, damit sie nicht über Bild und Satz liegen.
 - Jesus und Natur: Ton auf TikTok-Lautheit (loudnorm −16 LUFS, vorher gemessen −24 LUFS).

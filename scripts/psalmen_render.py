@@ -48,12 +48,13 @@ STYLE_SHOT_FRAMES = 125
 STYLE_XFADE_FRAMES = 20
 JESUS_ZOOM = 0.04
 FADE_IN_FRAMES = 25
-NATUR_FADE_IN_FRAMES = 12
 INTRO_FRAMES = 75
-INTRO_ZOOM = 0.03
+# The natur window is a full-width square: the clips are 1080x1080, so nothing is scaled or cropped.
+NATUR_WINDOW_RATIO = 1.0
+# Share of the window the white bar with the opening line takes above the intro picture.
+HOOK_BAR_SHARE = 0.21
 INTRO_LEAD_SECONDS = 1.0
-HOOK_FROM_FRAME = 5
-HOOK_UNTIL_FRAME = 75
+HOOK_UNTIL_FRAME = INTRO_FRAMES
 STARTS_FILE = 'starts.json'
 # The heading ends shortly before the body starts; this keeps the breath before the first word.
 BODY_START_MARGIN = 0.15
@@ -200,7 +201,7 @@ def drawtext(text_file, font, fontsize, color, y, shadow, alpha=None, window=Non
     return chain
 
 
-def base_filter(kind, width, height, frames, first=0, loop_at=0.0, zoom_by=KEN_BURNS_ZOOM):
+def base_filter(kind, width, height, frames, first=0, loop_at=0.0, zoom_by=KEN_BURNS_ZOOM, grade=True):
     """Photos arrive already scaled and graded by prepared_photo; only the motion happens here.
     `first` is the segment frame a piece starts at, so a zoom split across pieces stays continuous;
     `loop_at` is where a stock video stands then, so the 25 fps grid hits the same source frames."""
@@ -215,7 +216,8 @@ def base_filter(kind, width, height, frames, first=0, loop_at=0.0, zoom_by=KEN_B
         # Timestamps stay those of the file (-copyts in source_input) and the 25 fps grid starts at 0,
         # so every piece picks exactly the source frames an unsplit render picks; frames before the
         # piece are padding from the seek and get trimmed before the grade.
-        return f'{cover},fps={FPS}:start_time=0,trim=start_frame={round(loop_at * FPS)},{GRADE}'
+        return (f'{cover},fps={FPS}:start_time=0,trim=start_frame={round(loop_at * FPS)}'
+                + (f',{GRADE}' if grade else ''))
     return f'{cover},fps={FPS}'
 
 
@@ -252,20 +254,21 @@ def photo_scale(kind):
     return 3 if kind == 'kenburns' else 1
 
 
-def photo_filter(kind, width, height):
+def photo_filter(kind, width, height, grade=True):
     scale = photo_scale(kind)
     w, h = width * scale, height * scale
-    return f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,{GRADE}'
+    return (f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1'
+            + (f',{GRADE}' if grade else ''))
 
 
-def prepared_photo(kind, path, width, height):
+def prepared_photo(kind, path, width, height, grade=True):
     """Scales and grades a photo once and stores it as raw YUV. FFmpeg then reads it as a paced
     image stream: an endless loop filter inside the graph ran ahead of the encoders and filled 8 GB
     on the runner (FFmpeg 6.1). Raw instead of JPEG because -loop 1 decodes the file again for every
     frame, and a 5760x3240 JPEG decode cost more than zoompan and x264 together."""
-    target = path.with_name(f'{path.stem}-{kind}-{width}x{height}.yuv')
+    target = path.with_name(f"{path.stem}-{kind}-{width}x{height}{'' if grade else '-plain'}.yuv")
     if not target.exists():
-        ffmpeg(['-i', str(path), '-vf', photo_filter(kind, width, height), '-frames:v', '1',
+        ffmpeg(['-i', str(path), '-vf', photo_filter(kind, width, height, grade), '-frames:v', '1',
                 '-f', 'rawvideo', '-pix_fmt', 'yuv420p', str(target)])
     return target
 
@@ -340,7 +343,7 @@ def piece_path(folder, position, part, first=0):
 
 def segment_source(request, work, segment):
     if segment['kind'] == 'shot' and segment['source'] == 'intro':
-        return work / segment['file'], 'kenburns'
+        return work / segment['file'], 'still'
     if segment['kind'] == 'shot':
         return work / 'tiktok' / segment['file'], segment['source']
     return clip_background(request, work, segment_background_index(segment, len(request['clips'])))
@@ -353,8 +356,8 @@ def render_unit(request, work, pieces, width, height, plan, unit, relaxing, hand
         path, kind = segment_source(request, work, segment)
         canvas = shot_canvas(segment, width, height)
         loop_at = 0.0
-        if kind == 'kenburns':
-            path = prepared_photo(kind, path, *canvas)
+        if kind in ('kenburns', 'still'):
+            path = prepared_photo(kind, path, *canvas, grade=shot_grade(segment))
         else:
             loop_at = loop_start(first, probe_duration(path))
         chain = shot_filter(width, height, kind, segment, subtitles, first, end, loop_at)
@@ -441,7 +444,8 @@ def request_plan(request):
     style = request_style(request)
     if style != 'ruhig':
         intro = request.get('intro') if style == 'natur' else None
-        return False, lengths, style_timeline(lengths, style, tiktok_files(style), shot_seed(request), intro)
+        bar = bool(intro and clean_text(request.get('hook') or ''))
+        return False, lengths, style_timeline(lengths, style, tiktok_files(style), shot_seed(request), intro, bar)
     relaxing = bool(request.get('relaxation', False))
     return relaxing, lengths, timeline(lengths, relaxing)
 
@@ -573,9 +577,11 @@ def render_chunk(request, work, output, index):
         path, kind = segment_source(request, work, segment)
         if kind in ('kenburns', 'still'):
             canvas = shot_canvas(segment, width, height)
-            photos[(kind, str(path), canvas)] = (kind, path, canvas)
+            grade = shot_grade(segment) if segment['kind'] == 'shot' else True
+            photos[(kind, str(path), canvas, grade)] = (kind, path, canvas, grade)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for job in [pool.submit(prepared_photo, kind, path, *canvas) for kind, path, canvas in photos.values()]:
+        for job in [pool.submit(prepared_photo, kind, path, *canvas, grade)
+                    for kind, path, canvas, grade in photos.values()]:
             job.result()
     order = sorted(units, key=lambda unit: (unit[1] - unit[2], unit))
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -752,7 +758,8 @@ def no_repeat_order(count, rng):
 
 def style_shots(total_frames, files, order, source):
     count = max(1, round(total_frames / STYLE_SHOT_FRAMES))
-    xfade = STYLE_XFADE_FRAMES if count > 1 else 0
+    # Natur cuts hard from clip to clip, only the Jesus pictures blend.
+    xfade = STYLE_XFADE_FRAMES if count > 1 and source == 'kenburns' else 0
     starts = [round(i * total_frames / count) for i in range(count)]
     shots = []
     for i, start in enumerate(starts):
@@ -766,10 +773,11 @@ def style_shots(total_frames, files, order, source):
     return shots, xfade
 
 
-def style_timeline(lengths, style, files, seed, intro=None):
+def style_timeline(lengths, style, files, seed, intro=None, bar=False):
     """TikTok styles: the readings follow each other with a short pause, the picture is a row of
-    fixed-length shots that ignores where a psalm starts. A natur intro picture comes first and
-    blends into the first clip; the voice waits INTRO_LEAD_SECONDS for it."""
+    fixed-length shots that ignores where a psalm starts. A natur intro picture stands first and is
+    cut hard to the first clip; the voice waits INTRO_LEAD_SECONDS for it. `bar` leaves room above
+    the picture for the white bar with the opening line."""
     lead = INTRO_LEAD_SECONDS if intro and style == 'natur' else 0
     readings, cursor = [], lead
     for length in lengths:
@@ -779,14 +787,12 @@ def style_timeline(lengths, style, files, seed, intro=None):
     total_frames = round(total * FPS)
     order = no_repeat_order(len(files), random.Random(f'{style}:{seed}'))
     source = 'kenburns' if style == 'jesus' else 'video'
-    if lead and total_frames - INTRO_FRAMES > STYLE_XFADE_FRAMES:
-        shots, _ = style_shots(total_frames - INTRO_FRAMES, files, order, source)
-        xfade = STYLE_XFADE_FRAMES
+    if lead and total_frames > INTRO_FRAMES:
+        shots, xfade = style_shots(total_frames - INTRO_FRAMES, files, order, source)
         for shot in shots:
             shot['start'] += INTRO_FRAMES
-        shots[0]['head'] = xfade
-        intro_shot = {'kind': 'shot', 'start': 0, 'frames': INTRO_FRAMES + xfade, 'head': 0, 'tail': xfade,
-                      'file': intro, 'source': 'intro', 'zoom': INTRO_ZOOM}
+        intro_shot = {'kind': 'shot', 'start': 0, 'frames': INTRO_FRAMES, 'head': 0, 'tail': 0,
+                      'file': intro, 'source': 'intro', 'bar': bool(bar)}
         segments = [intro_shot, *shots]
     else:
         segments, xfade = style_shots(total_frames, files, order, source)
@@ -828,30 +834,41 @@ def skip_headings(request, starts):
     return {**request, 'clips': clips}
 
 
+def natur_window(width, height):
+    """(w, h, x, y) of the picture window on the black canvas."""
+    h = min(height, round(width * NATUR_WINDOW_RATIO / 2) * 2)
+    return width, h, 0, (height - h) // 2
+
+
+def hook_bar(width, height):
+    """Height of the white bar at the top of the window."""
+    return round(natur_window(width, height)[1] * HOOK_BAR_SHARE / 2) * 2
+
+
+def shot_grade(segment):
+    """Natur clips and the intro picture keep their own colours; the grade and vignette made them dull."""
+    return segment.get('source') == 'kenburns'
+
+
 def shot_canvas(segment, width, height):
     if segment.get('source') == 'intro':
-        side = natur_square(width, height)[0]
-        return side, side
+        w, h, _, _ = natur_window(width, height)
+        return w, h - (hook_bar(width, height) if segment.get('bar') else 0)
     return width, height
-
-
-def natur_square(width, height):
-    side = round(width * 1000 / 1080 / 2) * 2
-    return side, (width - side) // 2, (height - side) // 2
 
 
 def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0):
     frames = segment['frames']
+    w, h, x, y = natur_window(width, height)
     if segment.get('source') == 'intro':
-        side, x, y = natur_square(width, height)
-        chain = (base_filter('kenburns', side, side, frames, first, zoom_by=segment['zoom'])
-                 + f',pad={width}:{height}:{x}:{y}:black')
+        # The picture stands still below the bar; the bar itself is drawn by the subtitle file.
+        bar = hook_bar(width, height) if segment.get('bar') else 0
+        chain = base_filter('still', w, h - bar, frames, first) + f',pad={width}:{height}:{x}:{y + bar}:black'
     elif kind == 'kenburns':
         chain = base_filter('kenburns', width, height, frames, first, zoom_by=segment['zoom'])
     else:
-        side, x, y = natur_square(width, height)
         upright = 'transpose=2,' if segment.get('file') in SIDEWAYS_CLIPS else ''
-        chain = (upright + base_filter('video', side, side, frames, first, loop_at)
+        chain = (upright + base_filter('video', w, h, frames, first, loop_at, grade=False)
                  + f',pad={width}:{height}:{x}:{y}:black')
     # Video time, not segment time: one subtitle file serves every piece of every chunk.
     chain += f',trim=end_frame={end - first},setpts=PTS-STARTPTS+{segment["start"] + first}/({FPS}*TB)'
@@ -862,7 +879,10 @@ def shot_filter(width, height, kind, segment, subtitles, first, end, loop_at=0.0
 
 LINE_WORDS = 4
 LINE_CHARS = 22
-SUB_SIZE = 78
+SUB_SIZE = 46
+HOOK_SIZE = 50
+# A sentence that needs less shrinking than this stays on one line, like in the model videos.
+HOOK_ONE_LINE_SHRINK = 0.76
 LINE_HOLD = 1.2
 PHRASE_END = '.,;:!?'
 
@@ -947,39 +967,40 @@ def rounded_rect(x, y, w, h, r):
                      f'l {x} {y + r}', f'b {x} {y + k} {x + k} {y} {x + r} {y}'])
 
 
-def hook_box(hook, width, height):
-    """White rounded box near the top inside the natur square: (x, y, w, h, lines, size)."""
+def hook_layout(hook, width, height):
+    """The opening line inside the white bar: (lines, size). One line if it fits, else two; a very
+    long sentence gets a smaller font instead of running out of the bar."""
     u = width / 1080
-    side, sx, sy = natur_square(width, height)
-    size, pad_x, pad_y = round(44 * u), round(34 * u), round(20 * u)
-    max_w = side - 2 * round(50 * u)
-    # libass cannot size a box to its text, so widths are estimated from the character count.
-    char_w = size * 0.56
-    room = max(8, int((max_w - 2 * pad_x) / char_w))
-    count = min(2, len(textwrap.wrap(hook, room)) or 1)
-    width_chars = math.ceil(len(hook) / count)
-    while len(textwrap.wrap(hook, width_chars)) > count and width_chars < room:
-        width_chars += 1
-    lines = textwrap.wrap(hook, width_chars)[:2] or [hook]
-    w = min(max_w, round(max(len(line) for line in lines) * char_w) + 2 * pad_x)
-    h = round(len(lines) * size * 1.25) + 2 * pad_y
-    return width // 2 - w // 2, sy + round(60 * u), w, h, lines, size
+    room = natur_window(width, height)[0] - 2 * round(50 * u)
+    size = round(HOOK_SIZE * u)
+    # libass cannot measure text, so widths are estimated from the character count.
+    fits = max(8, int(room / (size * 0.56)))
+    count = 1 if len(hook) * HOOK_ONE_LINE_SHRINK <= fits else 2
+    chars = math.ceil(len(hook) / count)
+    while len(textwrap.wrap(hook, chars)) > count:
+        chars += 1
+    lines = textwrap.wrap(hook, chars) or [hook]
+    longest = max(len(line) for line in lines)
+    if longest > fits:
+        size = max(round(24 * u), int(size * fits / longest))
+    return lines, size
 
 
 def hook_events(hook, width, height, until):
-    x, y, w, h, lines, size = hook_box(hook, width, height)
-    bar = rounded_rect(x, y, w, h, min(round(26 * width / 1080), h // 2))
+    w, _, x, y = natur_window(width, height)
+    bar = hook_bar(width, height)
+    lines, size = hook_layout(hook, width, height)
+    rect = f'm {x} {y} l {x + w} {y} l {x + w} {y + bar} l {x} {y + bar}'
     text = '\\N'.join(lines)
-    fade = '\\fad(300,300)'
-    return [(2, HOOK_FROM_FRAME, until, 'Shape', f'{{\\an7\\pos(0,0)\\1c&HFFFFFF&{fade}\\p1}}{bar}'),
-            (3, HOOK_FROM_FRAME, until, 'Hook', f'{{\\an5\\pos({x + w // 2},{y + h // 2}){fade}}}{text}')]
+    return [(2, 0, until, 'Shape', f'{{\\an7\\pos(0,0)\\1c&HFFFFFF&\\p1}}{rect}'),
+            (3, 0, until, 'Hook', f'{{\\an5\\pos({x + w // 2},{y + bar // 2})\\fs{size}}}{text}')]
 
 
-def corner_masks(side, x, y, r):
-    """Black corners over the square: rounded corners without an alpha mask input."""
+def corner_masks(w, h, x, y, r):
+    """Black corners over the window: rounded corners without an alpha mask input."""
     k = r * 0.4477
     shapes = []
-    for cx, cy, sx, sy in ((x, y, 1, 1), (x + side, y, -1, 1), (x, y + side, 1, -1), (x + side, y + side, -1, -1)):
+    for cx, cy, sx, sy in ((x, y, 1, 1), (x + w, y, -1, 1), (x, y + h, 1, -1), (x + w, y + h, -1, -1)):
         def p(u, v):
             return f'{cx + sx * u:.1f} {cy + sy * v:.1f}'
         shapes.append(f'm {p(-2, -2)} l {p(r, -2)} l {p(r, 0)} b {p(k, 0)} {p(0, k)} {p(0, r)} l {p(-2, r)}')
@@ -995,9 +1016,12 @@ def build_ass(request, plan, words, width, height):
         handle_y = round(height * 0.93)
         lines = []
     else:
-        side, x, y = natur_square(width, height)
-        text_y, handle_y = y + side // 2, y + side - round(45 * u)
-        events.append((0, 0, total, 'Shape', f'{{\\an7\\pos(0,0)\\p1}}{corner_masks(side, x, y, round(60 * u))}'))
+        w, h, x, y = natur_window(width, height)
+        text_y, handle_y = y + h // 2, y + h - round(45 * u)
+        # The intro picture has square corners, the clips after it round ones.
+        has_intro = any(s.get('source') == 'intro' for s in plan.get('segments', []))
+        events.append((0, min(INTRO_FRAMES, total) if has_intro else 0, total, 'Shape',
+                       f'{{\\an7\\pos(0,0)\\p1}}{corner_masks(w, h, x, y, round(70 * u))}'))
         lines = subtitle_lines(request, plan, words)
         hook = clean_text(request.get('hook') or '')
         if hook:
@@ -1006,12 +1030,14 @@ def build_ass(request, plan, words, width, height):
     events.append((1, 0, total, 'Handle', f'{{\\an5\\pos({width // 2},{handle_y})}}{handle}'))
     # Fades as black ASS layers in video time, so they survive any chunk cut.
     black = f'm 0 0 l {width} 0 l {width} {height} l 0 {height}'
-    fade_in = min(NATUR_FADE_IN_FRAMES if style == 'natur' else FADE_IN_FRAMES, total)
+    # Natur starts on its first picture: TikTok shows frame one as the cover.
+    fade_in = 0 if style == 'natur' else min(FADE_IN_FRAMES, total)
     fade_out = min(FADE_OUT_FRAMES, total)
-    events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
+    if fade_in:
+        events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
     events.append((9, total - fade_out, total, 'Shape',
                    f'{{\\an7\\pos(0,0)\\fad({(fade_out - 1) * 1000 // FPS},0)\\p1}}{black}'))
-    # The intro picture carries the hook; subtitles start when the first clip blends in.
+    # The intro picture carries the hook; subtitles start with the first clip.
     intro_end = INTRO_FRAMES if any(s.get('source') == 'intro' for s in plan.get('segments', [])) else 0
     for line in lines:
         texts = [text for _, text in line['words']]
@@ -1024,10 +1050,10 @@ def build_ass(request, plan, words, width, height):
             body = shown + (' {\\alpha&HFF&}' + hidden if hidden else '')
             events.append((1, start, stop, 'Sub', f'{{\\an5\\pos({width // 2},{text_y})\\blur1}}{body}'))
     styles = [
-        f'Sub,{SERIF},{round(SUB_SIZE * u)},&H00FFFFFF,&H00FFFFFF,&H30000000,&H50000000,-1,0,0,0,100,100,0,0,1,'
-        f'{max(1, round(3.5 * u))},{max(1, round(3 * u))},5,{round(60 * u)},{round(60 * u)},0,1',
+        f'Sub,{SERIF},{round(SUB_SIZE * u)},&H00FFFFFF,&H00FFFFFF,&H30000000,&H50000000,0,0,0,0,100,100,0,0,1,'
+        f'{max(1, round(2.5 * u))},{max(1, round(1.5 * u))},5,{round(60 * u)},{round(60 * u)},0,1',
         f'Handle,{SANS},{round(28 * u)},&H80FFFFFF,&H80FFFFFF,&HFF000000,&HB4000000,0,0,0,0,100,100,0,0,1,0,1,5,0,0,0,1',
-        f'Hook,{SANS},{round(44 * u)},&H00111111,&H00111111,&HFF000000,&HFF000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
+        f'Hook,{SANS},{round(HOOK_SIZE * u)},&H00111111,&H00111111,&HFF000000,&HFF000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
         f'Shape,{SANS},20,&H00000000,&H00000000,&HFF000000,&HFF000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1',
     ]
     head = ['[Script Info]', 'ScriptType: v4.00+', f'PlayResX: {width}', f'PlayResY: {height}', 'WrapStyle: 0',

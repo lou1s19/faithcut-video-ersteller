@@ -66,7 +66,7 @@ function MusicList({ tracks, music, chooseMusic, addMusic, musicUpload, deleteMu
 
 const STYLE_BACKGROUND = {
   jesus: "Die Jesus-Bilder wechseln etwa alle fünf Sekunden mit sanfter Überblendung.",
-  natur: "Die Naturvideos wechseln etwa alle fünf Sekunden mit sanfter Überblendung.",
+  natur: "Die Naturvideos wechseln etwa alle fünf Sekunden mit hartem Schnitt.",
 };
 
 function IntroList({ images, intro, chooseIntro, addIntro, introUpload, deleteIntro }) {
@@ -115,7 +115,7 @@ export default function MediaStep({ style = "ruhig", images = [], intro, chooseI
     </>}
     {style === "natur" && <>
       <h3 className="step-subhead">Intro-Bild</h3>
-      <p className="hint">Steht die ersten 3 Sekunden im Fenster, danach blendet es in die Naturvideos über.</p>
+      <p className="hint">Steht die ersten 3 Sekunden im Fenster, der Satz aus Schritt 3 in einem weißen Balken darüber. Danach kommen die Naturvideos.</p>
       <IntroList {...{ images, intro, chooseIntro, addIntro, introUpload, deleteIntro }} />
     </>}
     <h3 className="step-subhead">Musik</h3>
