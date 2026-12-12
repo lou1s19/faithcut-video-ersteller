@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { HOOK_SUGGESTIONS, STYLES, choosePsalms, imageItems, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
+import { tiktokDescription } from "../src/psalmen/prompts.js";
+import passages from "../src/psalmen/passagen.json";
+import { HOOK_SUGGESTIONS, STYLES, choosePassages, passageKey, THEMES, choosePsalms, imageItems, effectiveStyle, platformDefaults, videoSeconds, withEditorial } from "../src/psalmen/selection.js";
 
 const row = (n, duration = 120) => ({
   id: String(n), filename: `PSA_${String(n).padStart(3, "0")}.mp3`,
@@ -49,6 +51,56 @@ describe("recently used Psalms", () => {
     for (let i = 0; i < 20; i++)
       expect(choosePsalms(rows, "Ruhe", 1, Math.random, "ruhig", ["1", "2"]).map((clip) => clip.id)).toEqual(["2"]);
     expect(choosePsalms([ruhe(1, 45)], "Ruhe", 1, Math.random, "ruhig", ["1"]).map((clip) => clip.id)).toEqual(["1"]);
+  });
+});
+
+describe("hand-picked passages for Jesus and Natur", () => {
+  const rows = [...new Set(passages.map((item) => item.psalm))].map((n) => ({ ...row(n, 400), id: `id${n}` }));
+  it("every passage is a sane cut with themes and a short caption", () => {
+    for (const item of passages) {
+      expect(item.end - item.start).toBeGreaterThan(8);
+      expect(item.end - item.start).toBeLessThan(70);
+      expect(item.themes.length && item.themes.every((name) => THEMES.includes(name))).toBe(true);
+      expect(item.caption.split(" ").length).toBeLessThanOrEqual(7);
+      expect(/[–—]/.test(item.caption)).toBe(false);
+    }
+    expect(new Set(passages.map(passageKey)).size).toBe(passages.length);
+    for (const theme of THEMES) expect(passages.some((item) => item.themes.includes(theme))).toBe(true);
+  });
+  it("fills the length with passages of the theme, one per Psalm", () => {
+    for (const minutes of [1, 2, 3, 5]) {
+      const clips = choosePassages(rows, "Ruhe", minutes);
+      const seconds = videoSeconds(clips, "natur");
+      expect(seconds).toBeLessThanOrEqual(minutes * 60 + 30);
+      expect(seconds).toBeGreaterThan(minutes * 60 - 25);
+      expect(new Set(clips.map((clip) => clip.label)).size).toBe(clips.length);
+      expect(clips.every((clip) => clip.id.startsWith("id") && clip.start < clip.end && clip.caption && clip.passage)).toBe(true);
+    }
+    const one = choosePassages(rows, "Schlaf", 1);
+    const fitting = new Set(passages.filter((item) => item.themes.includes("Schlaf") || item.themes.includes("Ruhe")).map(passageKey));
+    expect(one.every((clip) => fitting.has(clip.passage))).toBe(true);
+  });
+  it("skips what was used lately and Psalms without a recording", () => {
+    const first = choosePassages(rows, "Trost", 1);
+    for (let i = 0; i < 10; i++) {
+      const next = choosePassages(rows, "Trost", 1, Math.random, first.map((clip) => clip.passage));
+      expect(next.some((clip) => first.some((used) => used.passage === clip.passage))).toBe(false);
+    }
+    const only23 = choosePassages([{ ...row(23, 400), id: "x" }], "Ruhe", 1);
+    expect(only23.map((clip) => clip.label)).toEqual(["Psalm 23"]);
+    expect(() => choosePassages([], "Ruhe", 1)).toThrow(/Abschnitte/);
+  });
+  it("writes a TikTok description with caption, hashtags and #fyp", () => {
+    const clips = choosePassages(rows, "Hoffnung", 2);
+    const [caption, tags] = tiktokDescription({ theme: "Hoffnung", clips }).split("\n");
+    expect(caption).toBe(clips[0].caption);
+    const list = tags.split(" ");
+    expect(list[0]).toBe("#hoffnung");
+    expect(list.at(-1)).toBe("#fyp");
+    expect(list.length).toBe(4);
+    expect(new Set(list).size).toBe(4);
+    expect(tiktokDescription({ theme: "Hoffnung", clips })).toBe(tiktokDescription({ theme: "Hoffnung", clips }));
+    expect(tiktokDescription({ theme: "Ruhe", clips: [{ id: "a" }] })).toMatch(/^Komm bei Gott zur Ruhe 🕊️\n#ruhe .* #fyp$/);
   });
 });
 

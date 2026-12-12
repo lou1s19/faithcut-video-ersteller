@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MobileFlow from "./MobileFlow";
 import { api, json, uploadFile, AuthError } from "./api";
-import { choosePsalms, effectiveStyle, imageItems, knownStyle, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
+import { choosePassages, choosePsalms, effectiveStyle, imageItems, knownStyle, platformDefaults, planBackgrounds, videoSeconds, withEditorial, sameTrack } from "./selection";
 import editorialCatalog from "./themes.json";
 import "./style.css";
 
@@ -283,8 +283,11 @@ export default function PsalmenStudio() {
   function random(filtered, selectedTheme, selectedMinutes, selectedStyle = activeStyle) {
     try {
       // "Neu mischen" also avoids what is selected right now.
-      const avoid = [...clips.map((clip) => clip.id), ...recentPsalms()];
-      setClips(choosePsalms(filtered, selectedTheme, selectedMinutes, Math.random, selectedStyle, avoid));
+      const avoid = [...clips.map((clip) => clip.passage || clip.id), ...recentPsalms()];
+      // Jesus and Natur take hand-picked passages, Ruhig reads whole Psalms.
+      setClips(selectedStyle === "ruhig"
+        ? choosePsalms(filtered, selectedTheme, selectedMinutes, Math.random, selectedStyle, avoid)
+        : choosePassages(filtered, selectedTheme, selectedMinutes, Math.random, avoid));
       setMessage("");
     } catch (error) {
       setClips([]);
@@ -305,6 +308,8 @@ export default function PsalmenStudio() {
   function chooseStyle(next) {
     setStyle(next);
     try { localStorage.setItem(STYLE_KEY, next); } catch {}
+    // Ruhig reads whole Psalms, Jesus and Natur passages, so the selection is mixed again.
+    pick(theme, minutes, effectiveStyle(platform, next));
   }
   async function saveEditorial() {
     try {
@@ -355,7 +360,7 @@ export default function PsalmenStudio() {
       );
       setJobId(result.id);
       try {
-        const ids = clips.map((clip) => clip.id);
+        const ids = clips.map((clip) => clip.passage || clip.id);
         localStorage.setItem(RECENT_KEY, JSON.stringify([...ids, ...recentPsalms().filter((id) => !ids.includes(id))].slice(0, RECENT_MAX)));
         if (activeStyle !== "ruhig")
           localStorage.setItem(`${ROTATION_KEY}-${activeStyle}`, String(rotationFor(activeStyle) + Math.ceil(total / SHOT_SECONDS) + 1));

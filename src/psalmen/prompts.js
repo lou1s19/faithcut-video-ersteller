@@ -101,6 +101,30 @@ export function pinterestSearches({ theme, platform }) {
   return [...new Set(phrases.map((phrase, index) => `${phrase} ${suffix(index)}`))];
 }
 
+// TikTok description: a few warm words with an emoji, then three theme hashtags and #fyp.
+const THEME_CAPTIONS = {
+  Ruhe: "Komm bei Gott zur Ruhe 🕊️", Schlaf: "Schlaf gut mit Gottes Wort 🌙", Trost: "Gott tröstet dich 🤍",
+  Vertrauen: "Vertrau auf Gott 🙏", Schutz: "Gott beschützt dich 🕊️", Hoffnung: "Es gibt Hoffnung ✨",
+  Dank: "Danke, Gott 🙏", Lob: "Gott ist gut ✨", Vergebung: "Gott vergibt dir 🤍", Angst: "Hab keine Angst 🕊️",
+  Klage: "Gott hört dich 🤍", Führung: "Gott führt dich 🙏",
+};
+const THEME_HASHTAGS = {
+  Ruhe: "#ruhe", Schlaf: "#einschlafen", Trost: "#trost", Vertrauen: "#vertrauen", Schutz: "#schutz",
+  Hoffnung: "#hoffnung", Dank: "#dankbar", Lob: "#lobpreis", Vergebung: "#vergebung", Angst: "#keineangst",
+  Klage: "#gebet", Führung: "#gottesweg",
+};
+const COMMON_HASHTAGS = ["#gott", "#jesus", "#bibel", "#psalm", "#glaube", "#christlich"];
+
+export function tiktokDescription({ theme, clips = [] }) {
+  const caption = clips.find((clip) => clip.caption)?.caption || THEME_CAPTIONS[theme] || "Gottes Wort für dich 🤍";
+  // The pair of common hashtags changes with the selection, not with every repaint.
+  const seed = [...clips.map((clip) => clip.passage || clip.id).join("|")].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
+  const first = seed % COMMON_HASHTAGS.length;
+  const second = (first + 1 + (seed >>> 8) % (COMMON_HASHTAGS.length - 1)) % COMMON_HASHTAGS.length;
+  const tags = [THEME_HASHTAGS[theme], COMMON_HASHTAGS[first], COMMON_HASHTAGS[second]].filter(Boolean);
+  return `${caption}\n${[...tags, "#fyp"].join(" ")}`;
+}
+
 export function pinterestUrl(query) {
   return "https://www.pinterest.com/search/pins/?q=" + encodeURIComponent(query);
 }

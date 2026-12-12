@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12 (6)
+- Jesus und Natur mischen jetzt aus 60 handverlesenen, warmen Abschnitten (`src/psalmen/passagen.json`, ganze Sätze aus 39 Psalmen) statt aus ganzen Psalmen. Feind-, Rache- und Gerichtsstellen sind damit raus, ebenso die erfundenen Schlussworte der Wortzeiten. Abschnitte zum Thema kommen zuerst, andere füllen nur auf, je Video höchstens ein Abschnitt pro Psalm. Ruhig liest weiter ganze Psalmen.
+- Erzeugt mit `scripts/psalm_passagen.py <words.json> <katalog.json> <starts.json>` (`--zeigen` gibt die Texte aus); die Schnittzeiten kommen aus den Wortzeiten. Sprachschnitte bekommen 0,05 s Ein- und Ausblendung.
+- „Zum Kopieren“ zeigt bei TikTok eine Beschreibung: wenige Worte mit Emoji (aus dem ersten Abschnitt), Themen-Hashtag, zwei weitere, am Ende `#fyp`.
+- Stilwechsel mischt die Auswahl neu.
+
 ## 2026-12-12 (5)
 - Natur: Das Musikstück beginnt mit dem Video ab seiner ersten Note (kein Überspringen mehr, nur Stille davor wird gekappt), Einblendung 0,1 s, Ausblendung 0,6 s statt 4 s.
 

@@ -1,4 +1,5 @@
 import catalog from "./themes.json";
+import passages from "./passagen.json";
 
 export const THEMES = [
   "Ruhe", "Schlaf", "Trost", "Vertrauen", "Schutz", "Hoffnung",
@@ -130,6 +131,68 @@ export function choosePsalms(rows, theme, minutes, random = Math.random, style =
   if (!best.length) throw new Error("Für diese Länge ist kein Psalm zu diesem Thema kurz genug. Wähle bitte eine längere Dauer.");
   return best.map((row) => ({
     key: crypto.randomUUID(), id: row.id, start: 0, end: row.duration, label: row.title,
+  }));
+}
+
+// Jesus and Natur: hand-picked warm passages (scripts/psalm_passagen.py) instead of whole Psalms,
+// so no enemies, revenge or judgement end up in a calm video. Passages of the chosen theme come
+// first; others only fill up a length the theme cannot reach. One passage per Psalm, and passages
+// in `avoid` (keys of the last exports, newest first) stay out as long as the rest still fits.
+export const passageKey = (item) => `${item.psalm}:${item.start}:${item.end}`;
+
+function fitPassages(pool, target, random) {
+  const { lead, pause, tail } = STYLE_PACING;
+  const overshoot = Math.min(30, target * 0.15);
+  let best = [];
+  let bestDistance = Infinity;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const order = [...shuffle(pool.filter((item) => item.fits), random), ...shuffle(pool.filter((item) => !item.fits), random)];
+    const picked = [];
+    const used = new Set();
+    let seconds = 0;
+    for (const item of order) {
+      const next = seconds + item.end - item.start + (picked.length ? pause : lead + INTRO_LEAD_SECONDS + tail);
+      if (used.has(item.psalm) || next > target + overshoot) continue;
+      picked.push(item);
+      used.add(item.psalm);
+      seconds = next;
+    }
+    const distance = Math.abs(target - seconds);
+    if (picked.length && distance < bestDistance) {
+      best = picked;
+      bestDistance = distance;
+    }
+    if (distance <= 12) break;
+  }
+  return { picked: best, distance: bestDistance };
+}
+
+export function choosePassages(rows, theme, minutes, random = Math.random, avoid = [], source = passages) {
+  const target = Number(minutes) * 60;
+  if (!THEMES.includes(theme) || !Number.isFinite(target) || target < 60 || target > 14400)
+    throw new Error("Bitte Thema und Länge wählen.");
+  const byPsalm = new Map();
+  for (const row of rows) {
+    const number = /^PSA_(\d+)\.mp3$/i.exec(row.filename || "")?.[1];
+    if (number && row.translation === "HFA" && row.collection === "Psalmen") byPsalm.set(Number(number), row);
+  }
+  const pool = source
+    .filter((item) => byPsalm.has(item.psalm) && item.end <= byPsalm.get(item.psalm).duration + 0.01)
+    .map((item) => ({ ...item, fits: item.themes.includes(theme) || (theme === "Schlaf" && item.themes.includes("Ruhe")) }));
+  if (!pool.some((item) => item.fits)) throw new Error("Für dieses Thema sind keine Abschnitte vorhanden.");
+  let best = [];
+  for (let keep = avoid.length; keep >= 0; keep = keep ? Math.floor(keep / 2) : -1) {
+    const blocked = new Set(avoid.slice(0, keep));
+    const { picked, distance } = fitPassages(pool.filter((item) => !blocked.has(passageKey(item))), target, random);
+    if (picked.length && (distance <= FRESH_TOLERANCE || !keep)) {
+      best = picked;
+      break;
+    }
+  }
+  if (!best.length) throw new Error("Für diese Länge passt kein Abschnitt. Wähle bitte eine längere Dauer.");
+  return best.map((item) => ({
+    key: crypto.randomUUID(), id: byPsalm.get(item.psalm).id, start: item.start, end: item.end,
+    label: `Psalm ${item.psalm}`, passage: passageKey(item), caption: item.caption,
   }));
 }
 

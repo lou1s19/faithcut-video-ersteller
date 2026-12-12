@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { pinterestSearches, pinterestUrl, thumbnailPrompt } from "./prompts";
+import { pinterestSearches, pinterestUrl, thumbnailPrompt, tiktokDescription } from "./prompts";
 
 function useCopy() {
   const [copied, setCopied] = useState(null);
@@ -38,13 +38,20 @@ function SearchRow({ query, copy, label }) {
   </li>;
 }
 
-export default function CopyHelpers({ platform, theme, minutes, psalms }) {
+export default function CopyHelpers({ platform, theme, minutes, psalms, clips = [] }) {
   const { copy, label } = useCopy();
   const promptField = useRef(null);
   const prompt = thumbnailPrompt({ platform, theme, minutes, psalms });
   const searches = pinterestSearches({ theme, platform });
+  const descriptionField = useRef(null);
+  const description = tiktokDescription({ theme, clips });
   return <div className="copy-helpers">
     <h3>Zum Kopieren</h3>
+    {platform === "tiktok" && clips.length > 0 && <div className="copy-item">
+      <div className="copy-head"><span>Beschreibung für TikTok</span>
+        <button type="button" onClick={() => copy("description", description, descriptionField.current)}>{label("description")}</button></div>
+      <textarea ref={descriptionField} readOnly rows={2} value={description} aria-label="Beschreibung für TikTok" />
+    </div>}
     <div className="copy-item">
       <div className="copy-head"><span>Thumbnail-Prompt für ChatGPT</span>
         <button type="button" onClick={() => copy("prompt", prompt, promptField.current)}>{label("prompt")}</button></div>

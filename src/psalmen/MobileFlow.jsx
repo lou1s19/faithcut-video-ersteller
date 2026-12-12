@@ -65,7 +65,7 @@ export default function MobileFlow(props) {
           {job.url && <a className="primary" href={job.url}>MP4 herunterladen</a>}
           {job.log && <a href={job.log} target="_blank" rel="noreferrer">Protokoll öffnen</a>}
         </div>}
-        <CopyHelpers platform={platform} theme={theme} minutes={minutes} psalms={clips.map((clip) => clip.label)} />
+        <CopyHelpers platform={platform} theme={theme} minutes={minutes} psalms={clips.map((clip) => clip.label)} clips={clips} />
       </section>
     </div>
     <details className="more-options" open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>

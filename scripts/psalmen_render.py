@@ -73,6 +73,7 @@ NATUR_GRADE = 'eq=saturation=1.25:brightness=-0.05'
 HOOK_UNTIL_FRAME = INTRO_FRAMES
 HOOK_FADE_MS = 300
 STARTS_FILE = 'starts.json'
+CLIP_FADE_SECONDS = 0.05
 # The heading ends shortly before the body starts; this keeps the breath before the first word.
 BODY_START_MARGIN = 0.15
 FADE_OUT_FRAMES = 38
@@ -425,7 +426,10 @@ def render_audio(request, work, lengths, pacing):
         else:
             clip = request['clips'][value]
             source = ['-ss', str(clip['start']), '-t', str(lengths[value]), '-i', str(work / 'audio' / clip['id'])]
-        ffmpeg([*source, '-vn', '-af', f'aresample={SAMPLE_RATE},apad,atrim=end_sample={samples}',
+        # A passage starts and ends inside a recording; two short fades keep the cuts free of clicks.
+        edges = (f',afade=t=in:d={CLIP_FADE_SECONDS},afade=t=out:st={max(0.0, seconds - CLIP_FADE_SECONDS):.3f}'
+                 f':d={CLIP_FADE_SECONDS}' if kind == 'clip' else '')
+        ffmpeg([*source, '-vn', '-af', f'aresample={SAMPLE_RATE}{edges},apad,atrim=end_sample={samples}',
                 '-ar', str(SAMPLE_RATE), '-ac', '2', '-c:a', 'pcm_s16le', str(target)])
         pieces.append(target)
     listing = work / 'audio.txt'
