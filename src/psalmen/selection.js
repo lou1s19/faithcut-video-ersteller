@@ -72,17 +72,11 @@ export function withEditorial(row) {
     : row;
 }
 
-export function choosePsalms(rows, theme, minutes, random = Math.random, style = "ruhig") {
-  const { lead, pause, tail } = pacing(style);
-  const target = Number(minutes) * 60;
-  if (!THEMES.includes(theme) || !Number.isFinite(target) || target < 60 || target > 14400)
-    throw new Error("Bitte Thema und Länge wählen.");
-  const eligible = rows.map(withEditorial).filter((row) =>
-    row.translation === "HFA" && row.collection === "Psalmen" && row.approved &&
-    (row.themes.includes(theme) || (theme === "Schlaf" && row.themes.includes("Ruhe"))) &&
-    Number.isFinite(row.duration) && row.duration > 0);
-  if (!eligible.length) throw new Error("Für dieses Thema sind keine freigegebenen HFA-Aufnahmen vorhanden.");
+// How far from the target a mix without recently used Psalms may land before older ones come back.
+const FRESH_TOLERANCE = 20;
 
+function mixPsalms(eligible, target, random, style) {
+  const { lead, pause, tail } = pacing(style);
   // Several shuffled greedy passes produce a close duration without cutting a reading.
   let best = [];
   let bestDistance = Infinity;
@@ -108,6 +102,30 @@ export function choosePsalms(rows, theme, minutes, random = Math.random, style =
       bestDistance = distance;
     }
     if (distance <= 15) break;
+  }
+  return { picked: best, distance: bestDistance };
+}
+
+// `avoid` lists Psalm ids used lately, newest first. They stay out as long as the rest still fills
+// the length; otherwise the oldest come back first, so the same Psalms do not return every time.
+export function choosePsalms(rows, theme, minutes, random = Math.random, style = "ruhig", avoid = []) {
+  const target = Number(minutes) * 60;
+  if (!THEMES.includes(theme) || !Number.isFinite(target) || target < 60 || target > 14400)
+    throw new Error("Bitte Thema und Länge wählen.");
+  const eligible = rows.map(withEditorial).filter((row) =>
+    row.translation === "HFA" && row.collection === "Psalmen" && row.approved &&
+    (row.themes.includes(theme) || (theme === "Schlaf" && row.themes.includes("Ruhe"))) &&
+    Number.isFinite(row.duration) && row.duration > 0);
+  if (!eligible.length) throw new Error("Für dieses Thema sind keine freigegebenen HFA-Aufnahmen vorhanden.");
+
+  let best = [];
+  for (let keep = avoid.length; keep >= 0; keep = keep ? Math.floor(keep / 2) : -1) {
+    const blocked = new Set(avoid.slice(0, keep));
+    const { picked, distance } = mixPsalms(eligible.filter((row) => !blocked.has(row.id)), target, random, style);
+    if (picked.length && (distance <= FRESH_TOLERANCE || !keep)) {
+      best = picked;
+      break;
+    }
   }
   if (!best.length) throw new Error("Für diese Länge ist kein Psalm zu diesem Thema kurz genug. Wähle bitte eine längere Dauer.");
   return best.map((row) => ({

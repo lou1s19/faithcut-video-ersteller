@@ -37,6 +37,21 @@ describe("mobile Psalm selection", () => {
   });
 });
 
+describe("recently used Psalms", () => {
+  const ruhe = (n, duration) => ({ ...row(n, duration), approved: true, themes: ["Ruhe"] });
+  it("stay out while the rest still fills the length", () => {
+    const rows = [ruhe(1, 45), ruhe(2, 46), ruhe(3, 44)];
+    for (let i = 0; i < 20; i++)
+      expect(choosePsalms(rows, "Ruhe", 1, Math.random, "ruhig", ["1", "3"]).map((clip) => clip.id)).toEqual(["2"]);
+  });
+  it("come back oldest first when nothing else fits", () => {
+    const rows = [ruhe(1, 45), ruhe(2, 46), ruhe(3, 300)];
+    for (let i = 0; i < 20; i++)
+      expect(choosePsalms(rows, "Ruhe", 1, Math.random, "ruhig", ["1", "2"]).map((clip) => clip.id)).toEqual(["2"]);
+    expect(choosePsalms([ruhe(1, 45)], "Ruhe", 1, Math.random, "ruhig", ["1"]).map((clip) => clip.id)).toEqual(["1"]);
+  });
+});
+
 describe("platform defaults", () => {
   it("uses landscape and long lengths for YouTube", () => {
     expect(platformDefaults("youtube")).toMatchObject({ format: "landscape", lengths: [10, 20, 30, 40, 60], minutes: 30 });

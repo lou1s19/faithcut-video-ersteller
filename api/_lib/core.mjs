@@ -231,6 +231,10 @@ export function validateRender(request, rowsById) {
     ? ""
     : String(request.hook).replace(CONTROL_CHARS, " ").replace(/ {2,}/g, " ").trim();
   if ([...hook].length > 80) throw new HttpError(400, "Der Einstiegssatz darf höchstens 80 Zeichen haben.");
+  // Where the shots continue in the fixed deck; the app counts it up per export.
+  const rotation = styled && Number.isInteger(request.rotation) && request.rotation >= 0 && request.rotation <= 1e9
+    ? request.rotation
+    : null;
   for (const media of [request.background, request.music])
     if (media != null && !isMediaName(media))
       throw new HttpError(400, "Ungültige Mediendatei.");
@@ -256,6 +260,7 @@ export function validateRender(request, rowsById) {
     style,
     intro,
     hook: hook || null,
+    rotation,
     background: styled ? null : request.background || null,
     music: request.music || null,
     mode,

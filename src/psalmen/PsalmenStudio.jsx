@@ -10,6 +10,24 @@ const PLATFORM_KEY = "psalmen-plattform";
 const STYLE_KEY = "psalmen-stil";
 const INTRO_KEY = "psalmen-intro";
 const NO_INTRO = "ohne";
+// Psalms of the last exports (newest first) and where the clip deck continues, so a new video
+// neither repeats the last Psalms nor starts with the same pictures.
+const RECENT_KEY = "psalmen-zuletzt";
+const RECENT_MAX = 24;
+const ROTATION_KEY = "psalmen-rotation";
+const SHOT_SECONDS = 5;
+
+function recentPsalms() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch { return []; }
+}
+
+function rotationFor(style) {
+  const value = Number(remembered(`${ROTATION_KEY}-${style}`));
+  return Number.isInteger(value) && value >= 0 ? value : 0;
+}
 // Music under the TikTok styles is a little louder than under the calm YouTube look.
 const DEFAULT_VOLUME = { ruhig: 0.12, jesus: 0.28, natur: 0.28 };
 
@@ -264,7 +282,9 @@ export default function PsalmenStudio() {
   }
   function random(filtered, selectedTheme, selectedMinutes, selectedStyle = activeStyle) {
     try {
-      setClips(choosePsalms(filtered, selectedTheme, selectedMinutes, Math.random, selectedStyle));
+      // "Neu mischen" also avoids what is selected right now.
+      const avoid = [...clips.map((clip) => clip.id), ...recentPsalms()];
+      setClips(choosePsalms(filtered, selectedTheme, selectedMinutes, Math.random, selectedStyle, avoid));
       setMessage("");
     } catch (error) {
       setClips([]);
@@ -322,8 +342,8 @@ export default function PsalmenStudio() {
                 ...(!background && plan.length === clips.length ? { backgroundPlan: plan } : {}),
               }
             : activeStyle === "natur"
-              ? { intro: intro?.id, hook: hook.trim() || undefined }
-              : {}),
+              ? { intro: intro?.id, hook: hook.trim() || undefined, rotation: rotationFor(activeStyle) }
+              : { rotation: rotationFor(activeStyle) }),
           mode: activeStyle === "ruhig" ? mode : "still",
           music: music?.id,
           volume,
@@ -334,6 +354,12 @@ export default function PsalmenStudio() {
         }),
       );
       setJobId(result.id);
+      try {
+        const ids = clips.map((clip) => clip.id);
+        localStorage.setItem(RECENT_KEY, JSON.stringify([...ids, ...recentPsalms().filter((id) => !ids.includes(id))].slice(0, RECENT_MAX)));
+        if (activeStyle !== "ruhig")
+          localStorage.setItem(`${ROTATION_KEY}-${activeStyle}`, String(rotationFor(activeStyle) + Math.ceil(total / SHOT_SECONDS) + 1));
+      } catch {}
     } catch (error) {
       setJob(null);
       setMessage(error.message);

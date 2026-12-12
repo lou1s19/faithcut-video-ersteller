@@ -155,7 +155,12 @@ describe("background plan and channel", () => {
     const tiktok = { clips: [clip], format: "portrait" };
     const natur = validateRender({ ...tiktok, style: "natur", intro: image, hook: " Wie ich\n\tschlafe\u0000 … " }, rows);
     expect(natur).toMatchObject({ intro: image, hook: "Wie ich schlafe …" });
-    expect(validateRender({ ...tiktok, style: "natur" }, rows)).toMatchObject({ intro: null, hook: null });
+    expect(validateRender({ ...tiktok, style: "natur" }, rows)).toMatchObject({ intro: null, hook: null, rotation: null });
+    expect(validateRender({ ...tiktok, style: "natur", rotation: 14 }, rows).rotation).toBe(14);
+    expect(validateRender({ ...tiktok, style: "jesus", rotation: 3 }, rows).rotation).toBe(3);
+    for (const bad of [-1, 1.5, "7", 2e9])
+      expect(validateRender({ ...tiktok, style: "natur", rotation: bad }, rows).rotation).toBeNull();
+    expect(validateRender({ clips: [clip], rotation: 5 }, rows).rotation).toBeNull();
     expect(validateRender({ ...tiktok, style: "natur", hook: "   " }, rows).hook).toBeNull();
     expect(validateRender({ ...tiktok, style: "natur", hook: "ä".repeat(80) }, rows).hook).toHaveLength(80);
     expect(() => validateRender({ ...tiktok, style: "natur", hook: "x".repeat(81) }, rows)).toThrow(/80 Zeichen/);

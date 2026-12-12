@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12 (4)
+- Natur: Musik läuft ab dem ersten Bild (0,5 s Einblendung), die ersten 4 s des Stücks werden übersprungen, weil viele Stücke leise anfangen.
+- Natur-Intro: statt Überblendung blendet das Bild nach Sekunde 3 ab (0,32 s), harter Schnitt im Schwarz, der erste Clip blendet auf (0,32 s).
+- Mischen merkt sich die Psalmen der letzten Exporte (`psalmen-zuletzt`, 24 Stück, im Browser) und die gerade gewählten; sie kommen erst wieder, wenn sonst nichts mehr zur Länge passt, die ältesten zuerst.
+- Jesus und Natur: Die App zählt pro Export weiter (`psalmen-rotation-<stil>`, Request `rotation`), der Render läuft damit durch einen festen gemischten Stapel aller Clips. Aufeinanderfolgende Videos zeigen andere Clips und beginnen anders. Ohne `rotation` entscheidet wie bisher die Export-ID.
+
 ## 2026-12-12 (3)
 - Natur-Intro: Bild blendet 2 s aus Schwarz ein, steht bis Sekunde 3 und blendet dann schnell (0,4 s statt 0,8 s) in den ersten Clip.
 - Natur: Musik setzt erst bei Sekunde 2 ein (1,5 s Einblendung), die Stimme bleibt bei Sekunde 1.

@@ -115,7 +115,7 @@ export default function MediaStep({ style = "ruhig", images = [], intro, chooseI
     </>}
     {style === "natur" && <>
       <h3 className="step-subhead">Intro-Bild</h3>
-      <p className="hint">Blendet 2 Sekunden lang ein, der Satz aus Schritt 3 steht in einem weißen Balken darüber. Nach Sekunde 3 blendet es schnell in die Naturvideos über.</p>
+      <p className="hint">Blendet 2 Sekunden lang ein, der Satz aus Schritt 3 steht in einem weißen Balken darüber. Nach Sekunde 3 blendet es kurz ab und die Naturvideos blenden auf.</p>
       <IntroList {...{ images, intro, chooseIntro, addIntro, introUpload, deleteIntro }} />
     </>}
     <h3 className="step-subhead">Musik</h3>

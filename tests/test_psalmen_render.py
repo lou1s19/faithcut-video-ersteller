@@ -397,7 +397,9 @@ class MusicTest(unittest.TestCase):
         for style in ('jesus', 'natur'):
             mix = r.music_filter(0.12, 100, style)
             self.assertIn('normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter', mix)
-        self.assertIn('volume=0.2,adelay=2000:all=1,afade=t=in:st=2:d=1.5,', r.music_filter(0.2, 100, 'natur'))
+        self.assertIn('[1:a]atrim=start=4,asetpts=PTS-STARTPTS,aresample=48000,volume=0.2,afade=t=in:st=0:d=0.5,',
+                      r.music_filter(0.2, 100, 'natur'))
+        self.assertNotIn('adelay', r.music_filter(0.2, 100, 'natur'))
         self.assertIn('volume=0.2,afade=t=in:st=0:d=3,', r.music_filter(0.2, 100, 'jesus'))
         self.assertEqual(r.loudness_filter('ruhig'), '')
 
@@ -512,6 +514,21 @@ class StylePlanTest(unittest.TestCase):
             other = [s['file'] for s in r.request_plan(request)[2]['segments']]
         self.assertEqual(first, again)
         self.assertNotEqual(first, other)
+
+    def test_rotation_walks_through_one_deck_so_exports_differ(self):
+        def files(rotation, job):
+            with mock.patch.dict(os.environ, {'JOB': job}):
+                return [s['file'] for s in r.request_plan(styled('natur', 9, rotation=rotation))[2]['segments']]
+        self.assertEqual(len(files(0, 'a')), 2)
+        self.assertEqual(files(0, 'a'), files(0, 'b'))
+        deck = files(0, 'a') + files(2, 'a')
+        self.assertEqual(len(set(deck[:3])), 3)
+        self.assertEqual(files(1, 'a')[0], files(0, 'a')[1])
+        self.assertNotEqual(files(0, 'a')[0], files(1, 'a')[0])
+        for bad in (None, -1, True, '3', 1.5):
+            order = r.shot_order('natur', ['x', 'y', 'z'], 'job', bad)
+            seeded = r.no_repeat_order(3, r.random.Random('natur:job'))
+            self.assertEqual([next(order) for _ in range(6)], [next(seeded) for _ in range(6)])
 
     def test_no_repeat_order_with_one_file(self):
         order = r.no_repeat_order(1, r.random.Random(1))
@@ -654,7 +671,7 @@ class SubtitleTest(unittest.TestCase):
         ass = r.build_ass(styled('natur', 10, intro='f' * 32 + '.jpg'), plan, words, 1080, 1920)
         subs = [line for line in ass.splitlines() if ',Sub,,' in line]
         self.assertEqual(len(subs), 1)
-        self.assertIn('Dialogue: 1,0:00:03.20,', subs[0])
+        self.assertIn('Dialogue: 1,0:00:03.64,', subs[0])
         self.assertTrue(subs[0].endswith('}ist.'))
 
     def test_natur_starts_on_its_first_clip_but_an_intro_picture_fades_in(self):
@@ -713,7 +730,7 @@ class NaturIntroTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_intro_shot_blends_into_the_first_clip_and_the_clips_cut_hard(self):
+    def test_intro_shot_is_cut_hard_in_the_dark_and_delays_the_voice(self):
         request = styled('natur', 20, 9, intro='f' * 32 + '.jpg')
         plan = r.request_plan(request)[2]
         self.assertAlmostEqual(plan['total'], 1.0 + 20 + 1.0 + 9 + 0.8)
@@ -723,24 +740,21 @@ class NaturIntroTest(unittest.TestCase):
         self.assertEqual(r.audio_pieces([20, 9], False, plan['pacing']),
                          [('silence', 1.0), ('clip', 0), ('silence', 1.0), ('clip', 1), ('silence', 0.8)])
         intro, first = plan['segments'][:2]
-        self.assertEqual(intro, {'kind': 'shot', 'start': 0, 'frames': 85, 'head': 0, 'tail': 10,
+        self.assertEqual(intro, {'kind': 'shot', 'start': 0, 'frames': 83, 'head': 0, 'tail': 0,
                                  'file': 'f' * 32 + '.jpg', 'source': 'intro', 'bar': False})
-        self.assertEqual((first['start'], first['head'], first['tail'], first['source']), (75, 10, 0, 'video'))
-        self.assertEqual(plan['xfade'], 10)
+        self.assertEqual((first['start'], first['head'], first['tail'], first['source']), (83, 0, 0, 'video'))
+        self.assertEqual(plan['xfade'], 0)
+        self.assertEqual(r.intro_frames(plan), 83)
         segments = plan['segments']
-        self.assertTrue(all(seg['head'] == 0 and seg['tail'] == 0 for seg in segments[2:]))
         for before, after in zip(segments, segments[1:]):
-            self.assertEqual(before['start'] + before['frames'] - before['tail'], after['start'])
+            self.assertEqual(before['start'] + before['frames'], after['start'])
         self.assertEqual(segments[-1]['start'] + segments[-1]['frames'], plan['frames'])
-        self.assertEqual(r.timeline_regions(plan)[:3],
-                         [('body', 0, 0, 75), ('xfade', 1, 75, 85), ('body', 1, 85, 75 + first['frames'])])
-        units = [unit for chunk in r.plan_chunks(request, plan) for unit in chunk]
-        self.assertEqual([kind for kind, _, _ in r.chunk_sequence(plan, units)].count('xfade'), 1)
+        self.assertTrue(all(kind == 'body' for kind, _, _, _ in r.timeline_regions(plan)))
 
-    def test_intro_with_a_single_clip_shot_still_blends(self):
+    def test_intro_with_a_single_clip_shot(self):
         plan = r.request_plan(styled('natur', 3, intro='f' * 32 + '.jpg'))[2]
         self.assertEqual([seg['source'] for seg in plan['segments']], ['intro', 'video'])
-        self.assertEqual(plan['segments'][1]['head'], 10)
+        self.assertEqual(plan['segments'][1]['start'], 83)
         self.assertEqual(plan['segments'][1]['start'] + plan['segments'][1]['frames'], plan['frames'])
 
     def test_without_intro_the_voice_still_waits_a_second_and_clips_cut_hard(self):
@@ -802,16 +816,15 @@ class HookTest(unittest.TestCase):
         short = r.build_ass(styled('natur', 1, hook='Hallo'), {'frames': 30, 'readings': [0]}, {}, 1080, 1920)
         self.assertIn('Dialogue: 3,0:00:00.00,0:00:01.20,Hook', short)
 
-    def test_bar_and_corners_follow_the_blend_from_intro_to_clip(self):
-        plan = {'frames': 270, 'xfade': 20, 'readings': [1.0], 'segments': [{'source': 'intro'}, {'source': 'video'}]}
+    def test_picture_dips_through_black_into_the_first_clip(self):
+        plan = {'frames': 270, 'xfade': 0, 'readings': [1.0],
+                'segments': [{'source': 'intro', 'frames': 83}, {'source': 'video'}]}
         ass = r.build_ass(styled('natur', 10, intro='f' * 32 + '.jpg', hook='Hallo'), plan, {}, 1080, 1920)
-        self.assertIn('Dialogue: 3,0:00:00.00,0:00:03.80,Hook,,0,0,0,,{\\an5\\pos(540,533)\\fs50\\fad(0,800)}Hallo', ass)
-        self.assertIn('Dialogue: 0,0:00:03.00,0:00:10.80,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(800,0)\\p1}m ', ass)
-
-    def test_round_corners_start_after_the_intro_picture(self):
-        plan = {'frames': 270, 'readings': [1.0], 'segments': [{'source': 'intro'}, {'source': 'video'}]}
-        ass = r.build_ass(styled('natur', 10, intro='f' * 32 + '.jpg'), plan, {}, 1080, 1920)
-        self.assertIn('Dialogue: 0,0:00:03.00,0:00:10.80,Shape', ass)
+        self.assertIn('Dialogue: 3,0:00:00.00,0:00:03.32,Hook,,0,0,0,,{\\an5\\pos(540,533)\\fs50}Hallo', ass)
+        self.assertIn('Dialogue: 0,0:00:03.32,0:00:10.80,Shape,,0,0,0,,{\\an7\\pos(0,0)\\p1}m ', ass)
+        self.assertIn('Dialogue: 9,0:00:03.00,0:00:03.32,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(320,0)\\p1}', ass)
+        self.assertIn('Dialogue: 9,0:00:03.32,0:00:03.64,Shape,,0,0,0,,{\\an7\\pos(0,0)\\fad(0,320)\\p1}', ass)
+        self.assertEqual(r.intro_frames({'segments': [{'source': 'video'}]}), 0)
 
 
 class BodyStartTest(unittest.TestCase):
