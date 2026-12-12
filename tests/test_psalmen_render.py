@@ -397,10 +397,12 @@ class MusicTest(unittest.TestCase):
         for style in ('jesus', 'natur'):
             mix = r.music_filter(0.12, 100, style)
             self.assertIn('normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter', mix)
-        self.assertIn('[1:a]atrim=start=4,asetpts=PTS-STARTPTS,aresample=48000,volume=0.2,afade=t=in:st=0:d=0.5,',
-                      r.music_filter(0.2, 100, 'natur'))
-        self.assertNotIn('adelay', r.music_filter(0.2, 100, 'natur'))
-        self.assertIn('volume=0.2,afade=t=in:st=0:d=3,', r.music_filter(0.2, 100, 'jesus'))
+        natur = r.music_filter(0.2, 100, 'natur')
+        self.assertIn('[1:a]silenceremove=start_periods=1:start_threshold=-50dB,aresample=48000,volume=0.2,'
+                      'afade=t=in:st=0:d=0.1,afade=t=out:st=99.400:d=0.6[music]', natur)
+        self.assertNotIn('adelay', natur)
+        self.assertNotIn('atrim', natur)
+        self.assertIn('volume=0.2,afade=t=in:st=0:d=3,afade=t=out:st=96.000:d=4', r.music_filter(0.2, 100, 'jesus'))
         self.assertEqual(r.loudness_filter('ruhig'), '')
 
 

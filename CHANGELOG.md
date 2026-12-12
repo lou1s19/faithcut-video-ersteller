@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-12 (5)
+- Natur: Das Musikstück beginnt mit dem Video ab seiner ersten Note (kein Überspringen mehr, nur Stille davor wird gekappt), Einblendung 0,1 s, Ausblendung 0,6 s statt 4 s.
+
 ## 2026-12-12 (4)
 - Natur: Musik läuft ab dem ersten Bild (0,5 s Einblendung), die ersten 4 s des Stücks werden übersprungen, weil viele Stücke leise anfangen.
 - Natur-Intro: statt Überblendung blendet das Bild nach Sekunde 3 ab (0,32 s), harter Schnitt im Schwarz, der erste Clip blendet auf (0,32 s).

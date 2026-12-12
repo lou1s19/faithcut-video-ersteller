@@ -54,10 +54,11 @@ INTRO_FRAMES = 75
 # INTRO_DIP_FRAMES to fade out after INTRO_FRAMES, the same again for the clip to fade in.
 INTRO_FADE_IN_FRAMES = 50
 INTRO_DIP_FRAMES = 8
-# Natur: the music is there from the first frame. Many tracks build up slowly, so the first
-# seconds of the track are skipped and only a short fade remains.
-NATUR_MUSIC_SKIP = 4.0
-NATUR_MUSIC_FADE = 0.5
+# Natur: the track starts with the video, from its very first note. Only silence before that
+# note is cut, and the fades are just long enough to avoid a click.
+NATUR_MUSIC_LEAD = 'silenceremove=start_periods=1:start_threshold=-50dB'
+NATUR_MUSIC_FADE_IN = 0.1
+NATUR_MUSIC_FADE_OUT = 0.6
 # With a `rotation` in the request the shots walk through one fixed shuffled deck, so exports
 # that follow each other show different clips and start differently.
 ROTATION_ROUNDS = 50
@@ -440,12 +441,13 @@ def loudness_filter(style):
 
 
 def music_filter(volume, total, style='ruhig'):
-    fade_out = max(0.0, total - 4)
     loud = loudness_filter(style)
-    skip, fade_in = (NATUR_MUSIC_SKIP, NATUR_MUSIC_FADE) if style == 'natur' else (0, 3)
-    lead = f'atrim=start={skip:g},asetpts=PTS-STARTPTS,' if skip else ''
+    natur = style == 'natur'
+    fade_in, out = (NATUR_MUSIC_FADE_IN, NATUR_MUSIC_FADE_OUT) if natur else (3, 4)
+    fade_out = max(0.0, total - out)
+    lead = f'{NATUR_MUSIC_LEAD},' if natur else ''
     return (f'[1:a]{lead}aresample={SAMPLE_RATE},volume={volume},afade=t=in:st=0:d={fade_in:g},'
-            f'afade=t=out:st={fade_out:.3f}:d=4[music];'
+            f'afade=t=out:st={fade_out:.3f}:d={out:g}[music];'
             '[0:a][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,'
             + (loud + ',' if loud else '') + 'alimiter=limit=0.95[a]')
 
