@@ -11,7 +11,7 @@ const STYLE_KEY = "psalmen-stil";
 const INTRO_KEY = "psalmen-intro";
 const NO_INTRO = "ohne";
 // Music under the TikTok styles is a little louder than under the calm YouTube look.
-const DEFAULT_VOLUME = { ruhig: 0.12, jesus: 0.2, natur: 0.2 };
+const DEFAULT_VOLUME = { ruhig: 0.12, jesus: 0.28, natur: 0.28 };
 
 function rememberedPlatform() {
   try { return localStorage.getItem(PLATFORM_KEY) === "tiktok" ? "tiktok" : "youtube"; } catch { return "youtube"; }

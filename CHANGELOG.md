@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-12 (3)
+- Natur-Intro: Bild blendet 2 s aus Schwarz ein, steht bis Sekunde 3 und blendet dann schnell (0,4 s statt 0,8 s) in den ersten Clip.
+- Natur: Musik setzt erst bei Sekunde 2 ein (1,5 s Einblendung), die Stimme bleibt bei Sekunde 1.
+- App: Musik bei Jesus und Natur standardmäßig 28 % statt 20 %.
+
 ## 2026-12-12 (2)
 - Natur: Das Intro-Bild blendet 0,8 s weich in den ersten Clip über (Balken und runde Ecken blenden mit), zwischen den Clips bleiben harte Schnitte.
 - Natur: Die Stimme beginnt immer nach 1 s, auch ohne Intro-Bild (`selection.js`, `core.mjs`, `psalmen_render.py`).

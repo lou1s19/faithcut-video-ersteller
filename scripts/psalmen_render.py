@@ -49,6 +49,12 @@ STYLE_XFADE_FRAMES = 20
 JESUS_ZOOM = 0.04
 FADE_IN_FRAMES = 25
 INTRO_FRAMES = 75
+# The intro picture fades in from black, stands, then blends quickly into the first clip.
+INTRO_FADE_IN_FRAMES = 50
+INTRO_XFADE_FRAMES = 10
+# Natur: the music starts this late and fades in quickly.
+NATUR_MUSIC_START = 2.0
+NATUR_MUSIC_FADE = 1.5
 # The natur window is a full-width square: the clips are 1080x1080, so nothing is scaled or cropped.
 NATUR_WINDOW_RATIO = 1.0
 # Share of the window the white bar with the opening line takes above the intro picture.
@@ -430,7 +436,9 @@ def loudness_filter(style):
 def music_filter(volume, total, style='ruhig'):
     fade_out = max(0.0, total - 4)
     loud = loudness_filter(style)
-    return (f'[1:a]aresample={SAMPLE_RATE},volume={volume},afade=t=in:st=0:d=3,'
+    start, fade_in = (NATUR_MUSIC_START, NATUR_MUSIC_FADE) if style == 'natur' else (0, 3)
+    delay = f'adelay={round(start * 1000)}:all=1,' if start else ''
+    return (f'[1:a]aresample={SAMPLE_RATE},volume={volume},{delay}afade=t=in:st={start:g}:d={fade_in:g},'
             f'afade=t=out:st={fade_out:.3f}:d=4[music];'
             '[0:a][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,'
             + (loud + ',' if loud else '') + 'alimiter=limit=0.95[a]')
@@ -791,10 +799,10 @@ def style_timeline(lengths, style, files, seed, intro=None, bar=False):
     total_frames = round(total * FPS)
     order = no_repeat_order(len(files), random.Random(f'{style}:{seed}'))
     source = 'kenburns' if style == 'jesus' else 'video'
-    if intro and style == 'natur' and total_frames - INTRO_FRAMES > STYLE_XFADE_FRAMES:
+    if intro and style == 'natur' and total_frames - INTRO_FRAMES > INTRO_XFADE_FRAMES:
         shots, _ = style_shots(total_frames - INTRO_FRAMES, files, order, source)
         # The only blend in a natur video; render_chunk blends wherever a shot has a head.
-        xfade = STYLE_XFADE_FRAMES
+        xfade = INTRO_XFADE_FRAMES
         for shot in shots:
             shot['start'] += INTRO_FRAMES
         shots[0]['head'] = xfade
@@ -1043,8 +1051,9 @@ def build_ass(request, plan, words, width, height):
     events.append((1, 0, total, 'Handle', f'{{\\an5\\pos({width // 2},{handle_y})}}{handle}'))
     # Fades as black ASS layers in video time, so they survive any chunk cut.
     black = f'm 0 0 l {width} 0 l {width} {height} l 0 {height}'
-    # Natur starts on its first picture: TikTok shows frame one as the cover.
-    fade_in = 0 if style == 'natur' else min(FADE_IN_FRAMES, total)
+    # Natur clips start at once; only an intro picture fades in.
+    with_intro = any(s.get('source') == 'intro' for s in plan.get('segments', []))
+    fade_in = min(FADE_IN_FRAMES if style != 'natur' else INTRO_FADE_IN_FRAMES if with_intro else 0, total)
     fade_out = min(FADE_OUT_FRAMES, total)
     if fade_in:
         events.append((9, 0, fade_in, 'Shape', f'{{\\an7\\pos(0,0)\\fad(0,{fade_in * 1000 // FPS})\\p1}}{black}'))
